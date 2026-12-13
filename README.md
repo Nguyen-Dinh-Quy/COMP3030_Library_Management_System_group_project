@@ -166,10 +166,10 @@ erDiagram
 
 | Name | Student ID | Role | Main Responsibilities |
 |------|-----------|------|-----------------------|
-| `<Member 1>` | `<ID>` | Project Lead & Database Designer | ERD, normalisation, schema & constraints, coordination |
-| `<Member 2>` | `<ID>` | Database Developer | Stored procedures, triggers, views, roles & permissions |
-| `<Member 3>` | `<ID>` | Backend Developer | Flask app, Open Library import, seed scripts |
-| `<Member 4>` | `<ID>` | Frontend, Testing & Documentation | UI pages, test cases for checkout/return, report & README |
+| `Nguyen Dinh Quy` | `<ID>` | Project Lead & Database Designer | ERD, normalisation, schema & constraints, coordination |
+| `<Do Viet Phuong>` | `<ID>` | Database Developer | Stored procedures, triggers, views, roles & permissions |
+| `<Le Anh Quan>` | `<ID>` | Backend Developer | Flask app, Open Library import, seed scripts |
+| `Tran Tuan Phong>` | `V202502349` | Frontend, Testing & Documentation | UI pages, test cases for checkout/return, report & README |
 
 ---
 
