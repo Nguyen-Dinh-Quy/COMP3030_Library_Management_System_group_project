@@ -282,13 +282,13 @@ All members share the market research (one product area each) and the final slid
 
 | Phase | Dates | Activities | Owner | Milestone / Deliverable |
 |-------|-------|-----------|-------|-------------------------|
-| 1. Scope & proposal | `<dd/mm>` – 13/12/2026 | Define library type, scope, deadline and AI usage; set up the GitHub repo | Whole team | Repository initial version submitted |
-| 2. Market research | `<dd/mm>` – `<dd/mm>` | Each member studies one area of existing library systems, then the team meets to consolidate | Whole team (split by area) | Market research report |
-| 3. Requirements | `<dd/mm>` – `<dd/mm>` | Finalise product form, features, users, tech stack and three-layer architecture | Whole team; Quy records | PRD |
-| 4. Database design | `<dd/mm>` – `<dd/mm>` | Conceptual ERD, relational schema, normalisation to 3NF based on the PRD | Quy | Database design document |
-| 5. Database implementation | `<dd/mm>` – `<dd/mm>` | Tables, constraints, indexes, CRUD and select-by-page operations, procedures, trigger, views, roles | Quan | `database/*.sql` scripts run cleanly |
-| 6. UI/UX design | `<dd/mm>` – `<dd/mm>` | Mockups for every screen, with shared components | Phong | UI/UX mockups |
-| 7. Data population & application | `<dd/mm>` – `<dd/mm>` | Import books from Open Library, generate borrowers, copies and ~1 year of loan history; build the Flask pages | Phuong, Phong | Seeded database, working web demo |
-| 8. Testing | `<dd/mm>` – `<dd/mm>` | Valid and invalid checkout/return cases, role permissions, report accuracy, UI consistency, query performance | Phong (whole team fixes) | Test log |
-| 9. Documentation | `<dd/mm>` – `<dd/mm>` | Consolidate the documents; write the user guide | Phong, Quy | SRS, user guide |
-| 10. Final delivery | `<dd/mm>` | Slides on design rationale, SQL and optimisation; demo rehearsal | Whole team | Final submission & presentation |
+| 1. Scope & proposal | 9/12 – 13/12/2026 | Define library type, scope, deadline and AI usage; set up the GitHub repo | Whole team | Repository initial version submitted |
+| 2. Market research | 13/12 – 14/12 | Each member studies one area of existing library systems, then the team meets to consolidate | Whole team (split by area) | Market research report |
+| 3. Requirements | 14/12 | Finalise product form, features, users, tech stack and three-layer architecture | Whole team; Quy records | PRD |
+| 4. Database design | 14/12 - 16/12 | Conceptual ERD, relational schema, normalisation to 3NF based on the PRD | Quy | Database design document |
+| 5. Database implementation | 16/12 - 18/12 | Tables, constraints, indexes, CRUD and select-by-page operations, procedures, trigger, views, roles | Quan |  scripts run cleanly |
+| 6. UI/UX design | 21/12 - 23/12 | Mockups for every screen, with shared components | Phong | UI/UX mockups |
+| 7. Data population & application | 18/12 - 21/12 | Import books from Open Library, generate borrowers, copies and ~1 year of loan history; build the Flask pages | Phuong, Phong | Seeded database, working web demo |
+| 8. Testing | 21/12 | Valid and invalid checkout/return cases, role permissions, report accuracy, UI consistency, query performance | Phong (whole team fixes) | Test log |
+| 9. Documentation | 22/12 | Consolidate the documents; write the user guide | Phong, Quy | SRS, user guide |
+| 10. Final delivery | 25/12 - 28/12 | Slides on design rationale, SQL and optimisation; demo rehearsal | Whole team | Final submission & presentation |
