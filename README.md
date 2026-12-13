@@ -18,7 +18,29 @@ This project builds a **relational database system for a small library**, centre
 - Produces daily, monthly and annual borrowing reports
 - Controls access, so administrators and librarians get different permissions
 
-**Scope.** To keep the project focused and well tested, the following are **out of scope**: fines and payments, reservations/holds, and multiple library branches.
+---
+
+## Project Scope
+
+| Question | Decision |
+|----------|----------|
+| What kind of library? | A **single school / university library**, such as a faculty or campus library, with one location and one catalogue. |
+| Reusable by other libraries? | Yes, by **any single-branch library**. Library-specific values (library name, loan period, maximum loans per borrower) are stored as configuration, not hard-coded, so another library can deploy the system without code changes. |
+| Chains / multiple branches? | **No.** A network of libraries under one management would need branch-level stock, transfers between branches and per-branch reporting. That does not fit the course timeline. |
+| Product form | A **web application** used by library staff in a browser. |
+| Out of scope | Fines and payments, reservations/holds, multiple branches, a self-service portal for borrowers, and a mobile app. |
+
+The scope was chosen to fit the project deadline. A focused, well-tested checkout and return workflow is worth more than many half-finished features.
+
+---
+
+## Users and Permissions
+
+| User | Who they are | What they can do |
+|------|--------------|------------------|
+| **Admin** | System administrator / head librarian | Everything a librarian can do, plus manage staff accounts, manage the catalogue (add, edit or remove books and copies), change configuration, and view all reports. Full database privileges through the `library_admin` role. |
+| **Librarian** | Front-desk staff | Search the catalogue, register and update borrowers, check copies out, process returns, view the overdue list and the activity reports. Restricted database privileges through the `librarian` role. |
+| **Borrower** | Student / staff member of the school | Not a system user in this version. Borrowers are records managed by librarians and do not log in. |
 
 ---
 
@@ -32,13 +54,14 @@ This project builds a **relational database system for a small library**, centre
 | FR-2 | Register and manage borrowers (name, contact details, membership status). |
 | FR-3 | **Check out** an available copy to an active borrower, recording the loan date and due date (stored procedure). |
 | FR-4 | **Return** a copy on loan, recording the return date and marking the copy available again (stored procedure). |
-| FR-5 | Reject invalid operations: lending a copy that is already on loan, lending to an inactive borrower, or returning a copy that is not on loan. |
+| FR-5 | Reject invalid operations: lending a copy that is already on loan, lending to an inactive borrower, lending beyond the borrower's loan limit, or returning a copy that is not on loan. |
 | FR-6 | Automatically log every return in an audit table (trigger). |
 | FR-7 | List all overdue loans with borrower and book details (view). |
-| FR-8 | Search the catalogue by title, author or ISBN and show copy availability. |
+| FR-8 | Search the catalogue by title, author or ISBN and show copy availability. Results are paginated. |
 | FR-9 | Produce **daily, monthly and annual** reports of borrowing activity. |
 | FR-10 | Support two database roles: **Admin** (full access, including schema and user management) and **Librarian** (day-to-day loan operations and read access to reports). |
 | FR-11 | Seed the catalogue with real book metadata imported from the Open Library API. |
+| FR-12 | Provide standard data operations for every core entity: insert, update, delete, select by ID, paginated select, and read-only views. |
 
 ### Non-functional Requirements
 
@@ -47,10 +70,34 @@ This project builds a **relational database system for a small library**, centre
 | NFR-1 | Data integrity | Primary keys, foreign keys, `UNIQUE`, `NOT NULL` and `CHECK` constraints enforce validity at the database level. |
 | NFR-2 | Consistency | Checkout and return run inside transactions, so a failed step leaves no partial changes. |
 | NFR-3 | Security | Least-privilege MySQL roles. The web app connects as a non-root user, and all queries are parameterised to prevent SQL injection. |
-| NFR-4 | Performance | Indexes on common lookup columns (ISBN, title, borrower email, loan dates), so searches and reports stay fast with thousands of loan records. |
-| NFR-5 | Usability | A simple web interface lets a librarian complete a checkout or return in a few clicks. |
-| NFR-6 | Maintainability | The schema, procedures, triggers, views and seed scripts are version-controlled as SQL/Python files and can be rebuilt from scratch with one command sequence. |
+| NFR-4 | Performance | Indexes on common lookup columns (ISBN, title, borrower email, loan dates), checked with `EXPLAIN`, so searches and reports stay fast with thousands of loan records. |
+| NFR-5 | Usability | A simple web interface lets a librarian complete a checkout or return in a few clicks. Forms and tables use shared, consistent UI components. |
+| NFR-6 | Maintainability | Three-layer architecture. The schema, procedures, triggers, views and seed scripts are version-controlled as SQL/Python files and can be rebuilt from scratch with one command sequence. |
 | NFR-7 | Privacy | Borrower data used for development and demos is synthetic (generated with Faker). |
+| NFR-8 | Portability | Library-specific settings are configurable, so the system can be reused by another single-branch library. |
+
+---
+
+## Business Process: Checkout and Return
+
+```mermaid
+flowchart TD
+    A[Borrower brings a copy to the desk] --> B{Checkout or return?}
+
+    B -->|Checkout| C[Librarian scans copy barcode and borrower ID]
+    C --> D{Copy available?}
+    D -->|No| X1[Reject: copy already on loan or lost]
+    D -->|Yes| E{Borrower active and under loan limit?}
+    E -->|No| X2[Reject: inactive borrower or limit reached]
+    E -->|Yes| F[sp_checkout_copy: create loan, set due date, copy = On Loan]
+    F --> G[Print or show due date]
+
+    B -->|Return| H[Librarian scans copy barcode]
+    H --> I{Open loan exists?}
+    I -->|No| X3[Reject: copy is not on loan]
+    I -->|Yes| J[sp_return_copy: set return date, copy = Available]
+    J --> K[trg_after_return writes ReturnLog with days late]
+```
 
 ---
 
@@ -63,7 +110,9 @@ This project builds a **relational database system for a small library**, centre
 | **Borrower** | A registered library member. | `borrower_id` (PK), `full_name`, `email` (UNIQUE), `phone`, `join_date`, `is_active` |
 | **Loan** | One copy lent to one borrower. | `loan_id` (PK), `copy_id` (FK), `borrower_id` (FK), `loan_date`, `due_date`, `return_date` (NULL while on loan) |
 
-**Supporting table:** `ReturnLog` — the audit table filled by the return trigger (`log_id`, `loan_id`, `returned_at`, `days_late`).
+**Supporting tables:**
+- `ReturnLog`: the audit table filled by the return trigger (`log_id`, `loan_id`, `returned_at`, `days_late`).
+- `Setting`: key/value configuration such as library name, loan period in days, and maximum open loans per borrower.
 
 ### Relationships
 
@@ -123,10 +172,27 @@ erDiagram
 |------|----------------|---------|
 | Stored procedure | `sp_checkout_copy(copy_id, borrower_id)` | Validates and creates a loan, then sets the copy to *On Loan*. |
 | Stored procedure | `sp_return_copy(copy_id)` | Closes the open loan and sets the copy to *Available*. |
+| Standard operations | Insert / Update / Delete / Select by ID / Select by page, for each core entity | Basic data access used by the application. Paginated selects use `LIMIT ... OFFSET` (keyset pagination for large tables). |
 | Trigger | `trg_after_return` | Writes a `ReturnLog` row whenever a loan's `return_date` is set. |
 | View | `vw_overdue_loans` | Open loans past their due date, with borrower and book details. |
+| View | `vw_book_availability` | Each book with its total and available copy counts, for catalogue search. |
 | Views / queries | `vw_daily_activity`, `vw_monthly_activity`, `vw_annual_activity` | Borrowing and return counts per day, month and year. |
 | Roles | `library_admin`, `librarian` | Admin: all privileges. Librarian: `EXECUTE` on the procedures, `SELECT` on the catalogue and views, no DDL. |
+
+### Query Optimisation Plan
+
+- **Indexes:** on `book.isbn`, `book.title`, `borrower.email`, `loan(copy_id, return_date)` (to find a copy's open loan), and `loan(loan_date)` (for reports). Each index is justified by comparing `EXPLAIN` output and query timings before and after.
+- **Partitioning:** evaluated for the loan history used by the annual reports, for example `PARTITION BY RANGE (YEAR(loan_date))`. MySQL does not allow foreign keys on partitioned InnoDB tables, so the team will document this trade-off and decide whether partitioning is worth it at this data size.
+
+---
+
+## System Architecture (Three Layers)
+
+| Layer | Responsibility | Implementation |
+|-------|----------------|----------------|
+| **Presentation** | Pages, forms and tables the librarian interacts with. No SQL here. | Flask routes + Jinja2 templates, Bootstrap, shared form/table components |
+| **Business logic** | Workflow rules: who may borrow, loan period, loan limit, which operation to call. | Python service modules (`services/`) |
+| **Data access** | All communication with MySQL through parameterised queries and stored procedure calls. | Repository modules (`repositories/`) using `mysql-connector-python`, plus the stored procedures, triggers and views in MySQL |
 
 ---
 
@@ -140,7 +206,7 @@ erDiagram
 | Frontend | Jinja2 templates, HTML/CSS (Bootstrap) |
 | Data import | Open Library Search API (`openlibrary.org/search.json`) via `requests` |
 | Test data | `Faker`, for synthetic borrowers and historical loans |
-| Design | ERD drawn in MySQL Workbench / draw.io |
+| Design | ERD drawn in MySQL Workbench / draw.io; UI mockups in Figma |
 | Version control | Git & GitHub |
 
 ### Planned Repository Structure
@@ -148,42 +214,81 @@ erDiagram
 ```
 ├── database/
 │   ├── 01_schema.sql          # tables, constraints, indexes
-│   ├── 02_procedures.sql      # checkout / return procedures
+│   ├── 02_procedures.sql      # checkout / return + standard CRUD procedures
 │   ├── 03_triggers.sql        # return audit trigger
-│   ├── 04_views.sql           # overdue + report views
+│   ├── 04_views.sql           # overdue, availability and report views
 │   └── 05_roles.sql           # admin & librarian roles
 ├── scripts/
 │   ├── seed_books.py          # import books from Open Library
 │   └── seed_activity.py       # generate borrowers, copies and loan history
-├── app/                       # Flask web application
-├── docs/                      # ERD, report, screenshots
+├── app/
+│   ├── routes/                # presentation layer
+│   ├── templates/             # Jinja2 pages and shared components
+│   ├── services/              # business logic layer
+│   └── repositories/          # data access layer
+├── docs/
+│   ├── market_research.md     # research on existing library systems
+│   ├── PRD.md                 # product requirements document
+│   ├── database_design.md     # ERD, schema, normalisation, design decisions
+│   ├── ui_mockups/            # UI/UX mockups
+│   ├── SRS.md                 # system requirements specification
+│   ├── test_log.md            # test cases and results
+│   └── user_guide.md          # user guide for librarians and admins
 └── README.md
 ```
 
 ---
 
-## 👥 Team Members and Roles
+## Project Deliverables
+
+| Document / Output | Content |
+|-------------------|---------|
+| Market research report | Features, user types and permission scopes of existing library systems, both international and Vietnamese, including the system VinUni currently uses |
+| PRD (Product Requirements Document) | Final scope, users, features and requirements |
+| Database design document | ERD, relational schema, normalisation to 3NF, and the reasons for each table split |
+| UI/UX mockups | Screens for search, checkout, return, borrowers, overdue list and reports |
+| Source code | Database scripts, seed scripts and the Flask application |
+| SRS (System Requirements Specification) | Consolidated technical documentation for future development |
+| Test log | Test cases, results and fixed defects |
+| User guide | How librarians and admins use the system |
+| Final slides | Database design rationale, SQL showcase queries, indexing and partitioning results |
+
+---
+
+## Use of AI Tools
+
+AI assistants may be used to speed up writing code and documents, but:
+
+- Every team member must understand each line of code they commit, and be able to explain it and redraw the business process diagrams without help.
+- Work is split into small tasks. Each task's output is reviewed by another member through a pull request before merging.
+- Generated code is checked for hard-coded values and duplicated forms. Similar screens must reuse the shared components.
+
+---
+
+## Team Members and Roles
 
 | Name | Student ID | Role | Main Responsibilities |
 |------|-----------|------|-----------------------|
-| `Nguyen Dinh Quy` | `V202502731` | Project Lead & Database Designer | ERD, normalisation, schema & constraints, coordination |
-| `<Do Viet Phuong>` | `V202502638` | Database Developer | Stored procedures, triggers, views, roles & permissions |
-| `<Le Anh Quan>` | `<ID>` | Backend Developer | Flask app, Open Library import, seed scripts |
-| `Tran Tuan Phong>` | `V202502349` | Frontend, Testing & Documentation | UI pages, test cases for checkout/return, report & README |
+| `Le Anh Quan` | `V202502638` | Project Lead & Database Designer | Scope, PRD, ERD, normalisation, schema & constraints, database design document, coordination |
+| `Nguyen Dinh Quy` | `V202502731` | Database Developer | Stored procedures, standard CRUD operations, triggers, views, roles & permissions, indexing and partitioning analysis |
+| `Do Viet Phuong` | `V202502680` | Backend Developer | Three-layer Flask application, Open Library import, seed scripts |
+| `Tran Tuan Phong` | `V202502349` | Frontend, Testing & Documentation | UI/UX mockups, UI pages, test cases, SRS, user guide |
+
+All members share the market research (one product area each) and the final slides.
 
 ---
 
-## 📅 Project Timeline
+## Project Timeline
 
-| Phase | Dates | Activities | Milestone / Deliverable |
-|-------|-------|-----------|-------------------------|
-| 1. Proposal | `<dd/mm>` – 13/12/2026 | Choose topic, define scope and requirements, set up the GitHub repo | ✅ Repository + README submitted |
-| 2. Database design | `<dd/mm>` – `<dd/mm>` | Conceptual ERD, relational schema, normalisation to 3NF | ERD + schema design document |
-| 3. Implementation (DB) | `<dd/mm>` – `<dd/mm>` | Create tables, constraints, indexes, procedures, trigger, views, roles | `database/*.sql` scripts run cleanly |
-| 4. Data population | `<dd/mm>` – `<dd/mm>` | Import books from Open Library, generate borrowers, copies and ~1 year of loan history | Seeded database |
-| 5. Application | `<dd/mm>` – `<dd/mm>` | Flask pages for catalogue search, checkout, return, overdue list and reports | Working web demo |
-| 6. Testing | `<dd/mm>` – `<dd/mm>` | Test valid and invalid checkout/return cases, role permissions and report accuracy | Test log |
-| 7. Final delivery | `<dd/mm>` | Final report, slides, demo rehearsal | Final submission & presentation |
-
----
-
+| Phase | Dates | Activities | Owner | Milestone / Deliverable |
+|-------|-------|-----------|-------|-------------------------|
+| 1. Scope & proposal | `<dd/mm>` – 13/12/2026 | Define library type, scope, deadline and AI usage; set up the GitHub repo | Whole team | Repository initial version submitted |
+| 2. Market research | `<dd/mm>` – `<dd/mm>` | Each member studies one area of existing library systems, then the team meets to consolidate | Whole team (split by area) | Market research report |
+| 3. Requirements | `<dd/mm>` – `<dd/mm>` | Finalise product form, features, users, tech stack and three-layer architecture | Whole team; Quy records | PRD |
+| 4. Database design | `<dd/mm>` – `<dd/mm>` | Conceptual ERD, relational schema, normalisation to 3NF based on the PRD | Quy | Database design document |
+| 5. Database implementation | `<dd/mm>` – `<dd/mm>` | Tables, constraints, indexes, CRUD and select-by-page operations, procedures, trigger, views, roles | Quan | `database/*.sql` scripts run cleanly |
+| 6. UI/UX design | `<dd/mm>` – `<dd/mm>` | Mockups for every screen, with shared components | Phong | UI/UX mockups |
+| 7. Data population & application | `<dd/mm>` – `<dd/mm>` | Import books from Open Library, generate borrowers, copies and ~1 year of loan history; build the Flask pages | Phuong, Phong | Seeded database, working web demo |
+| 8. Testing | `<dd/mm>` – `<dd/mm>` | Valid and invalid checkout/return cases, role permissions, report accuracy, UI consistency, query performance | Phong (whole team fixes) | Test log |
+| 9. Documentation | `<dd/mm>` – `<dd/mm>` | Consolidate the documents; write the user guide | Phong, Quy | SRS, user guide |
+| 10. Final delivery | `<dd/mm>` | Slides on design rationale, SQL and optimisation; demo rehearsal | Whole team | Final submission & presentation |
