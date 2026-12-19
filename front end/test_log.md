@@ -14,7 +14,12 @@ The app displayed an error for a repeated checkout and return. The successful re
 ## Reproduce the checks
 
 1. Build a fresh isolated MySQL database using SQL modules 01 through 05. Run `database/tests/test_workflow.sql` with an administrator account that can create routines. The script creates fixture data.
-2. Set up Python with `requirements.txt` and configure the environment variables documented in the README. With the SQL fixture still present, run `python -m docs.integration_checks` once from the repository root. Rebuild and rerun the SQL fixture before repeating the integration checks.
+2. Set up Python with `requirements.txt` and configure the environment variables documented in the README. With the SQL fixture still present, run this command once from the repository root. Rebuild and rerun the SQL fixture before repeating the checks.
+
+   ```powershell
+   python -c "import runpy; runpy.run_path('front end/integration_checks.py', run_name='__main__')"
+   ```
+
 3. Run `database/tests/test_roles.sql` as the librarian with the MySQL client's `--force` option so it continues after the three expected denials.
 
 ## Remaining verification
