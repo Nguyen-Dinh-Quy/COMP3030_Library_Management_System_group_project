@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% from "components.html" import token, field with context %}
+{% block content %}
+<h1>Library settings</h1>
+<form method="post" class="panel">
+  {{ token() }}
+  {{ field('Library name', 'library_name', value=settings.library_name) }}
+  {{ field('Loan period in days', 'loan_period_days', 'number', settings.loan_period_days) }}
+  {{ field('Maximum open loans per borrower', 'max_open_loans', 'number', settings.max_open_loans) }}
+  <button>Save settings</button>
+</form>
+{% endblock %}

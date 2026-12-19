@@ -1,0 +1,4 @@
+Flask>=3.1,<4
+mysql-connector-python>=9,<10
+Faker>=30,<50
+requests>=2.32,<3

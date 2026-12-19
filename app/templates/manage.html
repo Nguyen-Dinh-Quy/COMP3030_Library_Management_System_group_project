@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "components.html" import token, field, table, pages with context %}
+{% block content %}
+<h1>Manage {{ entity }}</h1>
+<nav aria-label="Catalogue administration">
+  {% for item in ['books', 'authors', 'copies'] %}
+    <a href="{{ url_for('web.manage', entity=item) }}">{{ item|capitalize }}</a>
+  {% endfor %}
+</nav>
+{{ table(rows) }}
+{{ pages(page, next_page) }}
+<div class="grid">
+{% for action in ['insert', 'update', 'delete'] %}
+<form method="post" class="panel">
+  <h2>{{ {'insert':'Add','update':'Edit','delete':'Delete'}[action] }} {{ {'books':'a book','authors':'an author','copies':'a copy'}[entity] }}</h2>
+  {{ token() }}
+  {% if action != 'insert' %}{{ field('Record ID', 'id', 'number') }}{% endif %}
+  {% if action != 'delete' %}
+    {% if entity == 'books' %}
+      {{ field('Title', 'title') }} {{ field('ISBN', 'isbn') }} {{ field('Publication year', 'year', 'number', required=false) }}
+    {% elif entity == 'authors' %}
+      {{ field('Full name', 'name') }}
+    {% else %}
+      {% if action == 'insert' %}{{ field('Book ID', 'book_id', 'number') }}{% endif %}
+      {{ field('Barcode', 'barcode') }}
+      {{ field('Acquisition date', 'acquired', 'date', required=action == 'update') }}
+    {% endif %}
+  {% endif %}
+  <button name="action" value="{{ action }}">{{ 'Save' if action != 'delete' else 'Delete' }}</button>
+</form>
+{% endfor %}
+{% if entity == 'books' %}
+<form method="post" class="panel">
+  <h2>Manage book authors</h2>
+  {{ token() }}
+  {{ field('Book ID', 'book_id', 'number') }}
+  {{ field('Author ID', 'author_id', 'number') }}
+  {{ field('Byline order', 'order', 'number', 1, false) }}
+  <button name="action" value="add">Link author</button>
+  <button name="action" value="remove">Remove link</button>
+</form>
+{% endif %}
+</div>
+{% endblock %}

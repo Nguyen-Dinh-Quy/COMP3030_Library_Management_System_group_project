@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "components.html" import token, field with context %}
+{% block content %}
+<h1>Circulation</h1>
+<div class="grid">
+  <form method="post" class="panel">
+    <h2>Check out a copy</h2>
+    {{ token() }}
+    {{ field('Copy barcode', 'barcode', value=barcode) }}
+    {{ field('Borrower ID', 'borrower_id', 'number') }}
+    <button name="action" value="checkout">Check out</button>
+  </form>
+  <form method="post" class="panel">
+    <h2>Return a copy</h2>
+    {{ token() }}
+    {{ field('Copy barcode', 'barcode', value=barcode) }}
+    <button name="action" value="return">Record return</button>
+  </form>
+</div>
+{% endblock %}

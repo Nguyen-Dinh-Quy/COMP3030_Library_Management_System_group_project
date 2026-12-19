@@ -1,0 +1,36 @@
+{% macro token() -%}
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+{%- endmacro %}
+{% macro field(label, name, kind='text', value='', required=true) -%}
+<label>{{ label }} <input name="{{ name }}" type="{{ kind }}" value="{{ value if value is not none else '' }}"{% if required %} required{% endif %}></label>
+{%- endmacro %}
+{% macro table(rows) %}
+{% if rows %}
+<div class="table-wrap">
+<table>
+  <thead><tr>{% for key in rows[0] if key != 'total_rows' %}
+    <th scope="col">{{ key.replace('_', ' ')|capitalize }}</th>
+  {% endfor %}</tr></thead>
+  <tbody>{% for row in rows %}
+    <tr>{% for key, value in row.items() if key != 'total_rows' %}
+      <td>
+        {% if key == 'borrower_id' %}<a href="{{ url_for('web.borrower', borrower_id=value) }}">{{ value }}</a>
+        {% elif key == 'book_id' %}<a href="{{ url_for('web.book', book_id=value) }}">{{ value }}</a>
+        {% elif key == 'barcode' and request.endpoint == 'web.book' %}<a href="{{ url_for('web.circulation', barcode=value) }}">{{ value }}</a>
+        {% elif key == 'is_active' %}{{ 'Yes' if value else 'No' }}
+        {% else %}{{ value if value is not none else '—' }}{% endif %}
+      </td>
+    {% endfor %}</tr>
+  {% endfor %}</tbody>
+</table>
+</div>
+{% else %}<p>No records found.</p>{% endif %}
+{% endmacro %}
+{% macro pages(page, next_page, q=None) %}
+<nav aria-label="Pagination">
+  {% set args = request.view_args or {} %}
+  {% if page > 1 %}<a href="{{ url_for(request.endpoint, **dict(args, page=page-1, q=q)) }}">Previous</a>{% endif %}
+  <span>Page {{ page }}</span>
+  {% if next_page %}<a href="{{ url_for(request.endpoint, **dict(args, page=page+1, q=q)) }}">Next</a>{% endif %}
+</nav>
+{% endmacro %}

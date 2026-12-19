@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "components.html" import table, pages with context %}
+{% block content %}
+<h1>{{ title }}</h1>
+<form method="get" class="inline">
+  <label>{{ 'Name or email' if borrower_list else 'Title, author or ISBN' }}
+    <input name="q" value="{{ q }}" maxlength="255">
+  </label>
+  <button>Search</button>
+  {% if borrower_list %}<a href="{{ url_for('web.borrower') }}">Register borrower</a>{% endif %}
+</form>
+{{ table(rows) }}
+{{ pages(page, next_page, q) }}
+{% endblock %}

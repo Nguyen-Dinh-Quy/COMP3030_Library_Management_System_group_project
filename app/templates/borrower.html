@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "components.html" import token, field with context %}
+{% block content %}
+<h1>{{ 'Edit borrower' if record else 'Register borrower' }}</h1>
+{% if record %}<p>Borrower {{ record.borrower_id }} · {{ record.open_loans }} open loans</p>{% endif %}
+<form method="post" class="panel">
+  {{ token() }}
+  {{ field('Full name', 'full_name', value=record.full_name if record else '') }}
+  {{ field('Email', 'email', 'email', record.email if record else '') }}
+  {{ field('Phone', 'phone', 'tel', record.phone if record else '', false) }}
+  {% if record %}
+  <label><input type="checkbox" name="active" value="yes"{% if record.is_active %} checked{% endif %}> Active member</label>
+  {% endif %}
+  <button>Save borrower</button>
+</form>
+{% if record and session.role == 'admin' %}
+<form method="post" class="panel" action="{{ url_for('web.delete_borrower') }}">
+  {{ token() }}
+  <input type="hidden" name="id" value="{{ record.borrower_id }}">
+  <button>Delete borrower {{ record.borrower_id }}</button>
+</form>
+{% endif %}
+{% endblock %}

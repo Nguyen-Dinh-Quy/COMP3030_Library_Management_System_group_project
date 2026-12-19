@@ -209,6 +209,68 @@ erDiagram
 | Design | ERD drawn in MySQL Workbench / draw.io; UI mockups in Figma |
 | Version control | Git & GitHub |
 
+
+### Run the Flask demo
+
+Requires Python 3.11+ and a local MySQL server. The build scripts **drop and
+recreate** `library_db`. Use a fresh development instance.
+
+From the repository root, use these commands in Bash or Zsh:
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+
+cat database/01_schema.sql database/02_procedures.sql database/03_triggers.sql \
+    database/04_views.sql database/05_roles.sql | mysql -u root -p
+```
+
+On Windows, you can apply the same five SQL files in order with MySQL Workbench.
+The SQL sets up the demonstration accounts `lib_admin` and `lib_desk`. Set
+their passwords as environment variables in the same terminal you use to start
+Flask. If you change either password in MySQL, update its corresponding
+environment variable. Replace the demonstration passwords before exposing the
+app beyond your development computer.
+
+| Environment variable | Purpose |
+|---|---|
+| `LIBRARY_ADMIN_PASSWORD` | Admin database and web sign-in password. Required for seeding. |
+| `LIBRARY_DESK_PASSWORD` | Librarian database and web sign-in password. |
+| `LIBRARY_SECRET_KEY` | Required for Flask sessions. Generate a random value with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. |
+| `LIBRARY_ADMIN_USER`, `LIBRARY_DESK_USER` | Optional usernames, defaulting to `lib_admin` and `lib_desk`. Configure distinct accounts with the appropriate MySQL roles. |
+| `LIBRARY_DB_HOST`, `LIBRARY_DB_PORT` | Defaults to `127.0.0.1:3306`. Set `LIBRARY_DB_SOCKET` to use a Unix socket instead. |
+| `LIBRARY_DB_NAME` | Defaults to `library_db`. The provided SQL modules use that name. |
+| `LIBRARY_OPEN_LIBRARY_AGENT` | Optional User-Agent for the Open Library importer, including contact information if appropriate. |
+
+```sh
+python -m scripts.seed_books --query 'subject:computer_science' --limit 30
+python -m scripts.seed_activity --borrowers 80
+python -m flask --app app run
+```
+
+Open `http://127.0.0.1:5000` and sign in with a configured staff account. Use the
+borrower list to look up a borrower ID and open a catalogue entry to find
+copy barcodes. The circulation page calls the existing checkout and return
+procedures. Overdue, daily, monthly and annual reporting use the team's SQL views.
+The admin account also has catalogue and settings forms. Manage staff accounts
+and role grants in MySQL.
+
+The [Open Library Search API](https://openlibrary.org/dev/docs/api/search)
+imports books with valid ISBNs and skips ISBNs already in the database. Pass
+`--json path/to/search.json` to reuse a saved search response without a network
+request. The second script creates demo copy barcodes prefixed with `DM-`,
+synthetic borrowers with `example.invalid` emails and about a year of circulation
+history. Run the scripts against a demo database. The history seeder skips
+reruns when it finds its initial demo borrower. To regenerate a fresh dataset
+after seeding, rebuild an isolated demo database and rerun both scripts.
+
+The Flask routes and Jinja templates provide the presentation layer,
+`app/services` contains application validation and workflow orchestration, and
+`app/repositories` owns database connections, SQL, and procedure calls. The
+import scripts use a separate administrator transaction to load demo data,
+including historical loans that cannot be entered through today's checkout form.
+
 ### Planned Repository Structure
 
 ```

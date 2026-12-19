@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% from "components.html" import table, pages with context %}
+{% block content %}
+<h1>{{ book.title }}</h1>
+<p>{{ book.authors or 'Unknown author' }} · ISBN {{ book.isbn }}</p>
+<p>{{ book.available_copies }} of {{ book.total_copies }} copies available</p>
+<h2>Physical copies</h2>
+{{ table(rows) }}
+{{ pages(page, next_page) }}
+{% endblock %}

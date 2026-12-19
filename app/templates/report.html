@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "components.html" import table with context %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if periods %}
+<nav aria-label="Reporting period">
+  {% for item in periods %}
+    <a href="{{ url_for('web.reports', period=item) }}" {% if period == item %}aria-current="page"{% endif %}>{{ item|capitalize }}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+{{ table(rows) }}
+{% endblock %}

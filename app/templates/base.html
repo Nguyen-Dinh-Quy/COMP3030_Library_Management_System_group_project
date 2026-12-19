@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Library Management{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='library.css') }}">
+</head>
+<body>
+  <header>
+    <a href="{{ url_for('web.catalogue') }}"><strong>Library Management</strong></a>
+    {% if session.role %}
+    <nav aria-label="Main menu">
+      <a href="{{ url_for('web.catalogue') }}">Catalogue</a>
+      <a href="{{ url_for('web.borrowers') }}">Borrowers</a>
+      <a href="{{ url_for('web.circulation') }}">Circulation</a>
+      <a href="{{ url_for('web.overdue') }}">Overdue</a>
+      <a href="{{ url_for('web.reports') }}">Reports</a>
+      {% if session.role == 'admin' %}
+      <a href="{{ url_for('web.manage', entity='books') }}">Manage catalogue</a>
+      <a href="{{ url_for('web.settings') }}">Settings</a>
+      {% endif %}
+      <form method="post" action="{{ url_for('web.logout') }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button>Sign out</button>
+      </form>
+    </nav>
+    {% endif %}
+  </header>
+  <main>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+      <p class="notice {{ category }}" role="status">{{ message }}</p>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
