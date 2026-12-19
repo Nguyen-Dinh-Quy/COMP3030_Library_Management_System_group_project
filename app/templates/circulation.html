@@ -2,6 +2,7 @@
 {% from "components.html" import token, field with context %}
 {% block content %}
 <h1>Circulation</h1>
+<p>Find the copy barcode in the <a href="{{ url_for('web.catalogue') }}">catalogue</a> and the member ID in <a href="{{ url_for('web.borrowers') }}">Borrowers</a>.</p>
 <div class="grid">
   <form method="post" class="panel">
     <h2>Check out a copy</h2>

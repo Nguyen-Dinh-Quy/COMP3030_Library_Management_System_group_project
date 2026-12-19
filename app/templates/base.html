@@ -7,9 +7,11 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='library.css') }}">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
   <header>
     <a href="{{ url_for('web.catalogue') }}"><strong>Library Management</strong></a>
     {% if session.role %}
+    <span class="staff-role">{{ 'Administrator' if session.role == 'admin' else 'Librarian' }}</span>
     <nav aria-label="Main menu">
       <a href="{{ url_for('web.catalogue') }}">Catalogue</a>
       <a href="{{ url_for('web.borrowers') }}">Borrowers</a>
@@ -27,9 +29,9 @@
     </nav>
     {% endif %}
   </header>
-  <main>
+  <main id="main-content" tabindex="-1">
     {% for category, message in get_flashed_messages(with_categories=true) %}
-      <p class="notice {{ category }}" role="status">{{ message }}</p>
+      <p class="notice {{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">{{ message }}</p>
     {% endfor %}
     {% block content %}{% endblock %}
   </main>
