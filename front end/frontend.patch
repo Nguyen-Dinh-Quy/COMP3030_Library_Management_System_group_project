@@ -1,0 +1,70 @@
+diff --git a/app/static/library.css b/app/static/library.css
+index cc44a4b..70a6856 100644
+--- a/app/static/library.css
++++ b/app/static/library.css
+@@ -17,3 +17,12 @@ table { border-collapse: collapse; background: white; width: 100%; }
+ th, td { padding: .5rem; border-bottom: 1px solid #d7e0e8; text-align: left; }
+ .notice { padding: .5rem .75rem; background: #d8f0e2; }
+ .notice.error { background: #f6dedd; }
++.staff-role { margin-inline-start: .75rem; color: #46586e; font-size: .875rem; }
++.skip-link { position: absolute; left: 1rem; top: 1rem; transform: translateY(-200%); background: white; padding: .5rem; }
++.skip-link:focus { transform: none; }
++:focus-visible { outline: 2px solid #145578; outline-offset: 3px; }
++button:focus-visible { outline-offset: 4px; }
++th { background: #eaf1f6; }
++tbody tr:nth-child(even) { background: #f7fafc; }
++[aria-current="page"] { font-weight: 700; }
++input:not([type=checkbox]) { min-width: 0; max-width: 100%; box-sizing: border-box; }
+diff --git a/app/templates/base.html b/app/templates/base.html
+index 091ce1d..bdb608e 100644
+--- a/app/templates/base.html
++++ b/app/templates/base.html
+@@ -7,9 +7,11 @@
+   <link rel="stylesheet" href="{{ url_for('static', filename='library.css') }}">
+ </head>
+ <body>
++  <a class="skip-link" href="#main-content">Skip to content</a>
+   <header>
+     <a href="{{ url_for('web.catalogue') }}"><strong>Library Management</strong></a>
+     {% if session.role %}
++    <span class="staff-role">{{ 'Administrator' if session.role == 'admin' else 'Librarian' }}</span>
+     <nav aria-label="Main menu">
+       <a href="{{ url_for('web.catalogue') }}">Catalogue</a>
+       <a href="{{ url_for('web.borrowers') }}">Borrowers</a>
+@@ -27,9 +29,9 @@
+     </nav>
+     {% endif %}
+   </header>
+-  <main>
++  <main id="main-content" tabindex="-1">
+     {% for category, message in get_flashed_messages(with_categories=true) %}
+-      <p class="notice {{ category }}" role="status">{{ message }}</p>
++      <p class="notice {{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">{{ message }}</p>
+     {% endfor %}
+     {% block content %}{% endblock %}
+   </main>
+diff --git a/app/templates/circulation.html b/app/templates/circulation.html
+index 0a4e40d..b13e244 100644
+--- a/app/templates/circulation.html
++++ b/app/templates/circulation.html
+@@ -2,6 +2,7 @@
+ {% from "components.html" import token, field with context %}
+ {% block content %}
+ <h1>Circulation</h1>
++<p>Find the copy barcode in the <a href="{{ url_for('web.catalogue') }}">catalogue</a> and the member ID in <a href="{{ url_for('web.borrowers') }}">Borrowers</a>.</p>
+ <div class="grid">
+   <form method="post" class="panel">
+     <h2>Check out a copy</h2>
+diff --git a/app/templates/components.html b/app/templates/components.html
+index c5b25e9..80cb523 100644
+--- a/app/templates/components.html
++++ b/app/templates/components.html
+@@ -17,6 +17,8 @@
+         {% if key == 'borrower_id' %}<a href="{{ url_for('web.borrower', borrower_id=value) }}">{{ value }}</a>
+         {% elif key == 'book_id' %}<a href="{{ url_for('web.book', book_id=value) }}">{{ value }}</a>
+         {% elif key == 'barcode' and request.endpoint == 'web.book' %}<a href="{{ url_for('web.circulation', barcode=value) }}">{{ value }}</a>
++        {% elif key == 'title' and request.endpoint == 'web.catalogue' %}<a href="{{ url_for('web.book', book_id=row.book_id) }}">{{ value }}</a>
++        {% elif key == 'full_name' and request.endpoint == 'web.borrowers' %}<a href="{{ url_for('web.borrower', borrower_id=row.borrower_id) }}">{{ value }}</a>
+         {% elif key == 'is_active' %}{{ 'Yes' if value else 'No' }}
+         {% else %}{{ value if value is not none else '—' }}{% endif %}
+       </td>
