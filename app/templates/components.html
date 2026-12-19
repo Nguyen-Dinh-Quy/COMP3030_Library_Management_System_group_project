@@ -17,6 +17,8 @@
         {% if key == 'borrower_id' %}<a href="{{ url_for('web.borrower', borrower_id=value) }}">{{ value }}</a>
         {% elif key == 'book_id' %}<a href="{{ url_for('web.book', book_id=value) }}">{{ value }}</a>
         {% elif key == 'barcode' and request.endpoint == 'web.book' %}<a href="{{ url_for('web.circulation', barcode=value) }}">{{ value }}</a>
+        {% elif key == 'title' and request.endpoint == 'web.catalogue' %}<a href="{{ url_for('web.book', book_id=row.book_id) }}">{{ value }}</a>
+        {% elif key == 'full_name' and request.endpoint == 'web.borrowers' %}<a href="{{ url_for('web.borrower', borrower_id=row.borrower_id) }}">{{ value }}</a>
         {% elif key == 'is_active' %}{{ 'Yes' if value else 'No' }}
         {% else %}{{ value if value is not none else '—' }}{% endif %}
       </td>
