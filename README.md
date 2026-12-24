@@ -28,7 +28,7 @@ This project builds a **relational database system for a small library**, centre
 | Reusable by other libraries? | Yes, by **any single-branch library**. Library-specific values (library name, loan period, maximum loans per borrower) are stored as configuration, not hard-coded, so another library can deploy the system without code changes. |
 | Chains / multiple branches? | **No.** A network of libraries under one management would need branch-level stock, transfers between branches and per-branch reporting. That does not fit the course timeline. |
 | Product form | A **web application** used by library staff in a browser. |
-| Out of scope | Fines and payments, reservations/holds, multiple branches, a self-service portal for borrowers, and a mobile app. |
+| Out of scope | Fines and payments, reservations/holds, multiple branches, a self-service portal for borrowers, and a mobile app. Loan renewals, separate limits for students and staff, and automatic email reminders are planned future work (see [Peer Review Response](#peer-review-response)). |
 
 The scope was chosen to fit the project deadline. A focused, well-tested checkout and return workflow is worth more than many half-finished features.
 
@@ -50,18 +50,20 @@ The scope was chosen to fit the project deadline. A focused, well-tested checkou
 
 | ID | Requirement |
 |----|-------------|
-| FR-1 | Store book records (ISBN, title, author, publication year) and the individual physical copies of each book. |
+| FR-1 | Store book records (ISBN, title, one or more authors in byline order, publication year) and the individual physical copies of each book. |
 | FR-2 | Register and manage borrowers (name, contact details, membership status). |
 | FR-3 | **Check out** an available copy to an active borrower, recording the loan date and due date (stored procedure). |
 | FR-4 | **Return** a copy on loan, recording the return date and marking the copy available again (stored procedure). |
-| FR-5 | Reject invalid operations: lending a copy that is already on loan, lending to an inactive borrower, lending beyond the borrower's loan limit, or returning a copy that is not on loan. |
-| FR-6 | Automatically log every return in an audit table (trigger). |
+| FR-5 | Reject invalid operations: lending a copy that is already on loan, lending to an inactive borrower, lending beyond the borrower's loan limit, lending to a borrower with an overdue loan (configurable), or returning a copy that is not on loan. |
+| FR-6 | Automatically log every closed loan (returned or lost) in an audit table, with the staff account that processed it (trigger). |
 | FR-7 | List all overdue loans with borrower and book details (view). |
 | FR-8 | Search the catalogue by title, author or ISBN and show copy availability. Results are paginated. |
 | FR-9 | Produce **daily, monthly and annual** reports of borrowing activity. |
 | FR-10 | Support two database roles: **Admin** (full access, including schema and user management) and **Librarian** (day-to-day loan operations and read access to reports). |
 | FR-11 | Seed the catalogue with real book metadata imported from the Open Library API. |
 | FR-12 | Provide standard data operations for every core entity: insert, update, delete, select by ID, paginated select, and read-only views. |
+| FR-13 | Report a copy on loan as **lost**, closing its loan without counting it as a return; mark copies on the shelf as Lost or Damaged. |
+| FR-14 | Show a **borrowing analytics** dashboard: most borrowed books, books with consistently low availability, and peak borrowing days and months, to support purchasing decisions. |
 
 ### Non-functional Requirements
 
@@ -78,52 +80,81 @@ The scope was chosen to fit the project deadline. A focused, well-tested checkou
 
 ---
 
+## Business Rules
+
+These rules are enforced by the database (constraints, `sp_checkout_copy`, `sp_return_copy`, `sp_report_copy_lost` and the loan triggers), so the web app cannot bypass them.
+
+| Question | Rule |
+|----------|------|
+| Who can borrow? | An **active** borrower with fewer open loans than `max_open_loans` (setting, default 5). Loans last `loan_period_days` (setting, default 14). |
+| Can borrowers with overdue books keep borrowing? | **No**, by default. A borrower who has an open loan past its due date is refused until it is returned. A library can switch this off with the `block_overdue_borrowers` setting (admin *Settings* page). |
+| What if a borrowed copy is reported lost? | The librarian uses **Report lost** (`sp_report_copy_lost`). The loan is closed with outcome *Lost*, not counted as a return, and the copy becomes *Lost*. The audit log and the activity reports show lost copies separately. Fines and replacement charges are out of scope. |
+| What if a copy is damaged? | It is returned normally, then marked *Damaged* (`sp_copy_set_status`). Damaged and lost copies cannot be lent until an admin marks them *Available* again. A copy that has ever been lent is never deleted, only marked. |
+| Do students and staff get different limits? | **Not in this version.** All borrowers share the same limits from `setting`. Per-type limits are planned future work (see [Peer Review Response](#peer-review-response)). |
+| Who processed each loan and return? | Every loan stores `checked_out_by` and `closed_by`, and every `return_log` row stores `processed_by`: the MySQL staff account that did it. The loan triggers fill these from `USER()`, so callers cannot fake them. To tell individual librarians apart, give each one their own MySQL account with the `librarian` role. The web app currently signs every librarian in through one shared account (`LIBRARY_DESK_USER`), so web actions are recorded under that account until per-librarian sign-in is added. |
+| Can loan history be edited or deleted? | No. A closed loan cannot be changed (trigger), and foreign keys use `ON DELETE RESTRICT`: a borrower with loan history is deactivated instead of deleted, and a copy with history is marked *Lost* instead of deleted. |
+
+---
+
 ## Business Process: Checkout and Return
 
 ```mermaid
 flowchart TD
-    A[Borrower brings a copy to the desk] --> B{Checkout or return?}
+    A[Borrower brings a copy to the desk] --> B{Checkout, return or lost?}
 
     B -->|Checkout| C[Librarian scans copy barcode and borrower ID]
     C --> D{Copy available?}
-    D -->|No| X1[Reject: copy already on loan or lost]
-    D -->|Yes| E{Borrower active and under loan limit?}
-    E -->|No| X2[Reject: inactive borrower or limit reached]
+    D -->|No| X1[Reject: copy on loan, lost or damaged]
+    D -->|Yes| E{Borrower active, under loan limit and no overdue loans?}
+    E -->|No| X2[Reject: inactive, limit reached or overdue loans]
     E -->|Yes| F[sp_checkout_copy: create loan, set due date, copy = On Loan]
-    F --> G[Print or show due date]
+    F --> G[Show due date; loan records the librarian's account]
 
     B -->|Return| H[Librarian scans copy barcode]
     H --> I{Open loan exists?}
     I -->|No| X3[Reject: copy is not on loan]
-    I -->|Yes| J[sp_return_copy: set return date, copy = Available]
-    J --> K[trg_after_return writes ReturnLog with days late]
+    I -->|Yes| J[sp_return_copy: close loan as Returned, copy = Available]
+    J --> K[trg_loan_after_update writes ReturnLog: days late, outcome, librarian]
+
+    B -->|Reported lost| L[Librarian scans copy barcode]
+    L --> M{Open loan exists?}
+    M -->|No| X3
+    M -->|Yes| N[sp_report_copy_lost: close loan as Lost, copy = Lost]
+    N --> K
 ```
 
 ---
 
-## Planned Core Entities
+## Core Entities
 
-| Entity | Description | Key Attributes (preliminary) |
-|--------|-------------|------------------------------|
-| **Book** | A title in the catalogue (one record per work/edition). | `book_id` (PK), `isbn` (UNIQUE), `title`, `author`, `publication_year` |
-| **BookCopy** | A physical copy of a book that can be lent out. | `copy_id` (PK), `book_id` (FK), `barcode` (UNIQUE), `status` (Available / On Loan / Lost), `acquired_date` |
+| Entity | Description | Key Attributes |
+|--------|-------------|----------------|
+| **Book** | A title in the catalogue (one record per work/edition). | `book_id` (PK), `isbn` (UNIQUE), `title`, `publication_year` |
+| **Author** | A person who wrote one or more books. | `author_id` (PK), `full_name` |
+| **BookAuthor** | Links books and authors (many-to-many), keeping the byline order. | `book_id` + `author_id` (PK), `author_order` |
+| **BookCopy** | A physical copy of a book that can be lent out. | `copy_id` (PK), `book_id` (FK), `barcode` (UNIQUE), `status` (Available / On Loan / Lost / Damaged), `acquired_date` |
 | **Borrower** | A registered library member. | `borrower_id` (PK), `full_name`, `email` (UNIQUE), `phone`, `join_date`, `is_active` |
-| **Loan** | One copy lent to one borrower. | `loan_id` (PK), `copy_id` (FK), `borrower_id` (FK), `loan_date`, `due_date`, `return_date` (NULL while on loan) |
+| **Loan** | One copy lent to one borrower. | `loan_id` (PK), `copy_id` (FK), `borrower_id` (FK), `loan_date`, `due_date`, `return_date` (NULL while open), `closed_as` (Returned / Lost), `checked_out_by`, `closed_by` |
 
 **Supporting tables:**
-- `ReturnLog`: the audit table filled by the return trigger (`log_id`, `loan_id`, `returned_at`, `days_late`).
-- `Setting`: key/value configuration such as library name, loan period in days, and maximum open loans per borrower.
+- `ReturnLog`: the audit table filled by the loan triggers (`log_id`, `loan_id`, `returned_at`, `days_late`, `outcome`, `processed_by`).
+- `Setting`: key/value configuration: library name, loan period in days, maximum open loans per borrower, and whether borrowers with overdue loans are blocked.
 
 ### Relationships
 
 - A **Book** has one or many **BookCopies** (1 : N)
+- A **Book** has one or many **Authors**, and an **Author** writes one or many **Books** (M : N, through **BookAuthor**)
 - A **BookCopy** appears in zero or many **Loans** over time, with at most one open loan at a time (1 : N)
 - A **Borrower** has zero or many **Loans** (1 : N)
 - A **Loan** produces zero or one **ReturnLog** entry (1 : 0..1)
 
+The full diagram is in [LibraryMS_ERD.drawio](LibraryMS_ERD.drawio).
+
 ```mermaid
 erDiagram
     BOOK ||--|{ BOOK_COPY : "has"
+    BOOK ||--|{ BOOK_AUTHOR : "is written by"
+    AUTHOR ||--|{ BOOK_AUTHOR : "writes"
     BOOK_COPY ||--o{ LOAN : "is lent in"
     BORROWER ||--o{ LOAN : "makes"
     LOAN ||--o| RETURN_LOG : "is logged in"
@@ -132,8 +163,16 @@ erDiagram
         int book_id PK
         varchar isbn UK
         varchar title
-        varchar author
         int publication_year
+    }
+    AUTHOR {
+        int author_id PK
+        varchar full_name
+    }
+    BOOK_AUTHOR {
+        int book_id PK, FK
+        int author_id PK, FK
+        tinyint author_order
     }
     BOOK_COPY {
         int copy_id PK
@@ -157,27 +196,45 @@ erDiagram
         date loan_date
         date due_date
         date return_date
+        enum closed_as
+        varchar checked_out_by
+        varchar closed_by
     }
     RETURN_LOG {
         int log_id PK
-        int loan_id FK
+        int loan_id FK, UK
         datetime returned_at
         int days_late
+        enum outcome
+        varchar processed_by
+    }
+    SETTING {
+        varchar setting_key PK
+        varchar setting_value
     }
 ```
 
-### Planned Database Objects
+### Database Objects
 
-| Type | Name (planned) | Purpose |
-|------|----------------|---------|
-| Stored procedure | `sp_checkout_copy(copy_id, borrower_id)` | Validates and creates a loan, then sets the copy to *On Loan*. |
-| Stored procedure | `sp_return_copy(copy_id)` | Closes the open loan and sets the copy to *Available*. |
-| Standard operations | Insert / Update / Delete / Select by ID / Select by page, for each core entity | Basic data access used by the application. Paginated selects use `LIMIT ... OFFSET` (keyset pagination for large tables). |
-| Trigger | `trg_after_return` | Writes a `ReturnLog` row whenever a loan's `return_date` is set. |
-| View | `vw_overdue_loans` | Open loans past their due date, with borrower and book details. |
-| View | `vw_book_availability` | Each book with its total and available copy counts, for catalogue search. |
-| Views / queries | `vw_daily_activity`, `vw_monthly_activity`, `vw_annual_activity` | Borrowing and return counts per day, month and year. |
-| Roles | `library_admin`, `librarian` | Admin: all privileges. Librarian: `EXECUTE` on the procedures, `SELECT` on the catalogue and views, no DDL. |
+Each SQL file lists its objects in a CONTENTS header. The main ones:
+
+| Type | Name | Purpose |
+|------|------|---------|
+| Stored procedure | `sp_checkout_copy(copy_id, borrower_id, OUT loan_id)` | Validates the business rules and creates a loan, then sets the copy to *On Loan*. |
+| Stored procedure | `sp_return_copy(copy_id, OUT days_late)` | Closes the open loan as *Returned* and sets the copy to *Available*. |
+| Stored procedure | `sp_report_copy_lost(copy_id)` | Closes the open loan as *Lost* and sets the copy to *Lost*. |
+| Standard operations | `sp_<entity>_insert / _update / _delete / _get_by_id / _list_page` for author, book, copy and borrower; read-only `sp_loan_get_by_id` and `sp_loan_list_page` | Basic data access used by the application. Paginated selects use `LIMIT offset, size` and return the total row count on every row. |
+| Triggers | `trg_loan_before_insert`, `trg_loan_before_update`, `trg_loan_after_update`, `trg_loan_after_insert` | Record which staff account lent and closed each loan, block edits to closed loans, and write a `ReturnLog` row whenever a loan is closed. |
+| Views | `vw_book_availability`, `vw_overdue_loans` | Catalogue search with copy counts; open loans past their due date. |
+| Views | `vw_daily_activity`, `vw_monthly_activity`, `vw_annual_activity` | Loans, returns, late returns and lost copies per day, month and year. |
+| Views | `vw_book_demand`, `vw_weekday_activity` | Borrowing analytics: most borrowed books, books whose copies are out most of the time, and the busiest days of the week. |
+| Roles | `library_admin`, `librarian` | Admin: all privileges. Librarian: `SELECT` plus `EXECUTE` on the day-to-day procedures only, no direct `INSERT` / `UPDATE` / `DELETE` and no DDL. |
+
+### Concurrency and History
+
+- **Simultaneous checkout of one copy.** `sp_checkout_copy` runs in a transaction and locks the copy and borrower rows with `SELECT ... FOR UPDATE`, so two librarians cannot lend the same copy, or push a borrower past the loan limit, at the same moment. As a second line of defence, `UNIQUE (copy_id, open_flag)` on `loan` makes a second open loan for a copy impossible even with direct SQL.
+- **Partial changes.** Checkout, return and lost reports roll back completely if any step fails.
+- **History.** Loans and the return log use `ON DELETE RESTRICT`, closed loans cannot be edited, and borrowers or copies with history are deactivated or marked instead of deleted.
 
 ### Query Optimisation Plan
 
@@ -342,6 +399,8 @@ All members share the market research (one product area each) and the final slid
 
 ## Project Timeline
 
+Revised after peer review: testing now starts only after UI design and the application are finished, with time for bug fixing before documentation and delivery.
+
 | Phase | Dates | Activities | Owner | Milestone / Deliverable |
 |-------|-------|-----------|-------|-------------------------|
 | 1. Scope & proposal | 9/12 – 13/12/2026 | Define library type, scope, deadline and AI usage; set up the GitHub repo | Whole team | Repository initial version submitted |
@@ -349,8 +408,28 @@ All members share the market research (one product area each) and the final slid
 | 3. Requirements | 14/12 | Finalise product form, features, users, tech stack and three-layer architecture | Whole team; Quy records | PRD |
 | 4. Database design | 14/12 - 16/12 | Conceptual ERD, relational schema, normalisation to 3NF based on the PRD | Quan | Database design document |
 | 5. Database implementation | 16/12 - 18/12 | Tables, constraints, indexes, CRUD and select-by-page operations, procedures, trigger, views, roles | Quy |  scripts run cleanly |
-| 6. UI/UX design | 21/12 - 23/12 | Mockups for every screen, with shared components | Phong | UI/UX mockups |
-| 7. Data population & application | 18/12 - 21/12 | Import books from Open Library, generate borrowers, copies and ~1 year of loan history; build the Flask pages | Phuong, Phong | Seeded database, working web demo |
-| 8. Testing | 21/12 | Valid and invalid checkout/return cases, role permissions, report accuracy, UI consistency, query performance | Phong (whole team fixes) | Test log |
-| 9. Documentation | 22/12 | Consolidate the documents; write the user guide | Phong, Quy | SRS, user guide |
-| 10. Final delivery | 25/12 - 28/12 | Slides on design rationale, SQL and optimisation; demo rehearsal | Whole team | Final submission & presentation |
+| 6. Data population & application | 18/12 - 23/12 | Import books from Open Library, generate borrowers, copies and ~1 year of loan history; build the Flask pages | Phuong, Phong | Seeded database, working web demo |
+| 7. UI/UX design | 21/12 - 23/12 | Mockups for every screen, with shared components | Phong | UI/UX mockups |
+| 8. Peer review changes | 24/12 | Business rules, lost copies, staff audit, analytics dashboard (see [Peer Review Response](#peer-review-response)) | Quy (SQL), Phuong, Phong | Updated scripts and pages |
+| 9. Integration testing & bug fixing | 24/12 - 25/12 | After UI and application are complete: valid and invalid checkout/return/lost cases, role permissions, report accuracy, UI consistency, query performance | Phong (whole team fixes) | Test log |
+| 10. Documentation | 25/12 - 26/12 | Consolidate the documents; write the user guide | Phong, Quy | SRS, user guide |
+| 11. Final delivery | 26/12 - 28/12 | Slides on design rationale, SQL and optimisation; demo rehearsal | Whole team | Final submission & presentation |
+
+---
+
+## Peer Review Response
+
+Response to the cross-group peer review of our proposal.
+
+| Reviewer comment | Our response | Where |
+|------------------|--------------|-------|
+| Add a borrowing analytics dashboard (frequently borrowed books, peak periods, low availability) | **Done.** New *Analytics* page backed by two views: most borrowed books in the last 90 days, books whose copies were out most of the last 90 days (utilisation %), loans per weekday and the busiest months. | `vw_book_demand`, `vw_weekday_activity` in `database/04_views.sql`; `/analytics` page |
+| Use transactions and row-level locking against simultaneous checkout | **Already in place**; now documented. | `sp_checkout_copy`; [Concurrency and History](#concurrency-and-history) |
+| Create `Author` and `BookAuthor` tables for multiple authors | **Already in place**; the proposal ERD was out of date and is now updated. | `database/01_schema.sql`; [Core Entities](#core-entities) |
+| Preserve historical loan records | **Already in place** (restrictive foreign keys, deactivate/mark instead of delete, closed loans locked by trigger); now documented. | [Concurrency and History](#concurrency-and-history) |
+| Can borrowers with overdue books keep borrowing? | **Rule added:** no by default, configurable by the admin. | `sp_checkout_copy`, `block_overdue_borrowers` setting |
+| What happens when a borrowed book is lost or damaged? | **Rule added:** *Report lost* closes the loan as Lost; damaged copies are returned and marked Damaged; neither can be lent. | `sp_report_copy_lost`, `sp_copy_set_status`; circulation page |
+| Different limits for students and staff? | **Considered, deferred.** It needs a borrower-type table and changes to registration, checkout and the seed data; with the deadline we kept one set of limits. Planned as future work. | [Business Rules](#business-rules) |
+| Record which librarian processed each return | **Done in the database.** Loans record the staff account that lent and closed them; the return log records who processed each return or lost report. The web app still uses one shared librarian account, so separate web logins per librarian are the next step. | `loan.checked_out_by`, `loan.closed_by`, `return_log.processed_by`; `database/03_triggers.sql` |
+| Testing scheduled before UI/UX design ends | **Fixed.** Timeline revised so testing follows UI and application work. | [Project Timeline](#project-timeline) |
+| Renewals, automatic due-date reminders, CSV export | **Deferred** to keep the core workflow well tested. The overdue list already gives the data for reminders. | Future work |
