@@ -17,5 +17,12 @@
     {{ field('Copy barcode', 'barcode', value=barcode) }}
     <button name="action" value="return">Record return</button>
   </form>
+  <form method="post" class="panel">
+    <h2>Report a copy lost</h2>
+    <p>Use when the borrower says a copy on loan is lost. The loan is closed as lost, not returned.</p>
+    {{ token() }}
+    {{ field('Copy barcode', 'barcode', value=barcode) }}
+    <button name="action" value="lost">Report lost</button>
+  </form>
 </div>
 {% endblock %}

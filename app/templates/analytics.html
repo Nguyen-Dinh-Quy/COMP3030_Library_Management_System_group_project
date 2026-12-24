@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "components.html" import table with context %}
+{% block content %}
+<h1>Borrowing analytics</h1>
+<p>Use these lists to plan purchases, for example extra copies before examination periods.</p>
+<h2>Most borrowed books (last 90 days)</h2>
+{{ table(most_borrowed) }}
+<h2>Low availability (copies out most of the last 90 days)</h2>
+<p>Utilisation is the share of the last 90 days that the book's circulating copies were on loan.</p>
+{{ table(low_availability) }}
+<div class="grid">
+  <section>
+    <h2>Loans by day of the week</h2>
+    {{ table(weekdays) }}
+  </section>
+  <section>
+    <h2>Busiest months</h2>
+    {{ table(months) }}
+  </section>
+</div>
+{% endblock %}

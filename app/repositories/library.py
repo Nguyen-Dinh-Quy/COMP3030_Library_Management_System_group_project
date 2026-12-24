@@ -69,8 +69,27 @@ class LibraryRepository:
         outputs, _ = self.procedure("sp_return_copy", self.copy_id(barcode), 0)
         return outputs[1]
 
+    def report_lost(self, barcode):
+        self.procedure("sp_report_copy_lost", self.copy_id(barcode))
+
     def overdue(self):
         return self.query("SELECT * FROM vw_overdue_loans ORDER BY due_date, loan_id")
+
+    def analytics(self, limit=10):
+        demand = "SELECT * FROM vw_book_demand"
+        return {
+            "most_borrowed": self.query(
+                f"{demand} WHERE loans_last_90_days > 0"
+                " ORDER BY loans_last_90_days DESC, loans_all_time DESC, title LIMIT %s", (limit,)),
+            "low_availability": self.query(
+                f"{demand} WHERE utilisation_90d_pct > 0"
+                " ORDER BY utilisation_90d_pct DESC, title LIMIT %s", (limit,)),
+            "weekdays": self.query(
+                "SELECT weekday, loans FROM vw_weekday_activity ORDER BY weekday_no"),
+            "months": self.query(
+                "SELECT activity_month, loans FROM vw_monthly_activity"
+                " ORDER BY loans DESC, activity_month DESC LIMIT 6"),
+        }
 
     def report(self, period):
         view, date_column = REPORT_VIEWS[period]

@@ -143,6 +143,10 @@ def circulation():
             return form_result(lambda: service.return_copy(request.form),
                                lambda days: f"Return recorded. Days late: {days}.",
                                "web.circulation")
+        if action == "lost":
+            return form_result(lambda: service.report_lost(request.form),
+                               "Copy reported lost. Its loan is closed.",
+                               "web.circulation")
         abort(400)
     return render_template("circulation.html", barcode=request.args.get("barcode", "")[:20])
 
@@ -151,6 +155,12 @@ def circulation():
 @staff_only()
 def overdue():
     return render_template("report.html", title="Overdue loans", rows=repository().overdue())
+
+
+@web.get("/analytics")
+@staff_only()
+def analytics():
+    return render_template("analytics.html", **repository().analytics())
 
 
 @web.get("/reports")

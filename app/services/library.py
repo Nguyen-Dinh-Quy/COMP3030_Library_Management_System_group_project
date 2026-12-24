@@ -46,6 +46,9 @@ class LibraryService:
     def return_copy(self, form):
         return self.repo.return_copy(required(form.get("barcode", ""), "Barcode", 20))
 
+    def report_lost(self, form):
+        return self.repo.report_lost(required(form.get("barcode", ""), "Barcode", 20))
+
     def save_borrower(self, form, borrower_id=None):
         name = required(form.get("full_name", ""), "Name", 100)
         email = required(form.get("email", ""), "Email", 255)
@@ -115,4 +118,6 @@ class LibraryService:
             "library_name": required(form.get("library_name", ""), "Library name", 255),
             "loan_period_days": str(integer(form.get("loan_period_days"), "Loan period", 1, 365)),
             "max_open_loans": str(integer(form.get("max_open_loans"), "Open loan limit", 1, 100)),
+            "block_overdue_borrowers": str(integer(form.get("block_overdue_borrowers", "1"),
+                                                   "Overdue rule", 0, 1)),
         })

@@ -7,6 +7,12 @@
   {{ field('Library name', 'library_name', value=settings.library_name) }}
   {{ field('Loan period in days', 'loan_period_days', 'number', settings.loan_period_days) }}
   {{ field('Maximum open loans per borrower', 'max_open_loans', 'number', settings.max_open_loans) }}
+  <label>Borrowers with overdue loans
+    <select name="block_overdue_borrowers">
+      <option value="1" {% if settings.block_overdue_borrowers != '0' %}selected{% endif %}>cannot borrow more</option>
+      <option value="0" {% if settings.block_overdue_borrowers == '0' %}selected{% endif %}>can still borrow</option>
+    </select>
+  </label>
   <button>Save settings</button>
 </form>
 {% endblock %}

@@ -2,7 +2,7 @@
 
 Run from the project root on a fresh development database after loading
 database/tests/test_workflow.sql. The checks create a borrower and a loan,
-record a return, and update library settings.
+record a return, report a copy lost, and update library settings.
 """
 
 import os
@@ -57,6 +57,18 @@ with connect("lib_admin", os.environ["LIBRARY_ADMIN_PASSWORD"]) as connection:
     with connection.cursor() as cursor:
         cursor.execute("SELECT COUNT(*) FROM return_log r JOIN loan l USING (loan_id) WHERE l.borrower_id = %s", (borrower,))
         check("Web return records one database audit row", cursor.fetchone() == (1,))
+        cursor.execute("SELECT processed_by FROM return_log r JOIN loan l USING (loan_id) WHERE l.borrower_id = %s", (borrower,))
+        check("Audit row names the librarian account", cursor.fetchone() == ("lib_desk",))
+post(desk, "/circulation", **checkout)
+check("Copy on loan can be reported lost",
+      b"reported lost" in post(desk, "/circulation", action="lost", barcode="TEST-0001").data)
+check("Lost copy cannot be lent", b"not available" in post(desk, "/circulation", **checkout).data)
+with connect("lib_admin", os.environ["LIBRARY_ADMIN_PASSWORD"]) as connection:
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT outcome FROM return_log r JOIN loan l USING (loan_id) WHERE l.borrower_id = %s ORDER BY log_id DESC LIMIT 1", (borrower,))
+        check("Lost report is logged with outcome Lost", cursor.fetchone() == ("Lost",))
+check("Analytics page renders demand lists",
+      b"Most borrowed books" in desk.get("/analytics").data and b"Test Book Alpha" in desk.get("/analytics").data)
 check("Overdue page renders", b"Overdue loans" in desk.get("/overdue").data)
 for period in ("daily", "monthly", "annual"):
     response = desk.get(f"/reports/{period}")
@@ -70,4 +82,5 @@ for entity in ("books", "authors", "copies"):
     check(f"Admin can open {entity} management", admin.get(f"/admin/catalogue/{entity}").status_code == 200)
 check("Admin can save settings",
       b"Settings saved." in post(admin, "/admin/settings", library_name="Demo Library",
-                                 loan_period_days="14", max_open_loans="5").data)
+                                 loan_period_days="14", max_open_loans="5",
+                                 block_overdue_borrowers="1").data)

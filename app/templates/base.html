@@ -18,6 +18,7 @@
       <a href="{{ url_for('web.circulation') }}">Circulation</a>
       <a href="{{ url_for('web.overdue') }}">Overdue</a>
       <a href="{{ url_for('web.reports') }}">Reports</a>
+      <a href="{{ url_for('web.analytics') }}">Analytics</a>
       {% if session.role == 'admin' %}
       <a href="{{ url_for('web.manage', entity='books') }}">Manage catalogue</a>
       <a href="{{ url_for('web.settings') }}">Settings</a>
