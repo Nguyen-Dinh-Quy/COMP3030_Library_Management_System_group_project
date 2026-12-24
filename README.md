@@ -38,7 +38,7 @@ The scope was chosen to fit the project deadline. A focused, well-tested checkou
 
 | User | Who they are | What they can do |
 |------|--------------|------------------|
-| **Admin** | System administrator / head librarian | Everything a librarian can do, plus manage staff accounts, manage the catalogue (add, edit or remove books and copies), change configuration, and view all reports. Full database privileges through the `library_admin` role. |
+| **Admin** | System administrator / head librarian | Everything a librarian can do, plus manage staff accounts (in MySQL, not in the web app), manage the catalogue (add, edit or remove books and copies), change configuration, and view all reports. Full database privileges through the `library_admin` role. |
 | **Librarian** | Front-desk staff | Search the catalogue, register and update borrowers, check copies out, process returns, view the overdue list and the activity reports. Restricted database privileges through the `librarian` role. |
 | **Borrower** | Student / staff member of the school | Not a system user in this version. Borrowers are records managed by librarians and do not log in. |
 
@@ -276,6 +276,42 @@ Needs Python 3.11+ and MySQL Server 8.0 running locally.
 
 On first use the script creates the Python environment, then offers to build the database and load demo data. That step **deletes `library_db` if it exists** and asks for the MySQL root password. It then starts the app and opens it in the browser: `http://127.0.0.1:5000` on Windows, `http://127.0.0.1:5001` on macOS (port 5000 is used by AirPlay). To rebuild the demo data later, run `start-windows.bat -Setup` or `./start-mac.command --setup`. The manual steps are below.
 
+### Staff accounts and passwords
+
+The app is for library staff only, so it has no registration page. Borrowers do not sign in: a librarian adds them under **Borrowers → Register borrower**. Each staff sign-in is a MySQL account, so letting people register themselves would let anyone give themselves librarian or admin rights.
+
+| Sign in as | Username | Demo password | MySQL role |
+|---|---|---|---|
+| Librarian | `lib_desk` | `ChangeMe_Desk_123!` | `librarian` |
+| Administrator | `lib_admin` | `ChangeMe_Admin_123!` | `library_admin` |
+
+The two accounts are defined in three places, which must agree:
+
+1. **MySQL.** [`database/05_roles.sql`](database/05_roles.sql) creates the accounts and grants their roles. It runs once, as `root`, when the database is built.
+2. **The app.** `STAFF` in [`app/__init__.py`](app/__init__.py) reads the usernames and passwords from the environment variables listed under [Run the Flask demo](#run-the-flask-demo). Signing in checks the details against these values, then connects to MySQL with them. Signing in never creates an account, including the first time.
+3. **The start scripts.** They set `LIBRARY_DESK_PASSWORD` and `LIBRARY_ADMIN_PASSWORD` to the demo passwords only if you have not already set them.
+
+**To change a password**, change it in MySQL and in the environment, using the same value:
+
+```sql
+-- in mysql -u root -p
+ALTER USER 'lib_desk'@'localhost' IDENTIFIED BY 'NewDeskPassword_456!';
+```
+
+```powershell
+# Windows: lasts for new terminals; open a new one, then start the app again
+setx LIBRARY_DESK_PASSWORD "NewDeskPassword_456!"
+```
+
+```sh
+# macOS: add this line to ~/.zshrc to keep it
+export LIBRARY_DESK_PASSWORD='NewDeskPassword_456!'
+```
+
+For the administrator, use `'lib_admin'@'localhost'` and `LIBRARY_ADMIN_PASSWORD`. If only one side is changed, sign-in fails. Rebuilding the database (`-Setup` / `--setup`) restores the demo passwords in MySQL. After a rebuild, run `ALTER USER` again, or clear the variable so the app falls back to the demo password. Change the demo passwords before the app is used anywhere other than your own computer.
+
+**Limitation:** the app knows exactly one librarian login and one admin login. To add another librarian, create a MySQL account and grant it `librarian`. Signing in with that account also requires a code change, so for now the front desk shares `lib_desk`. Separate per-librarian accounts are future work.
+
 ### Run the Flask demo
 
 Requires Python 3.11+ and a local MySQL server. The build scripts **drop and
@@ -315,7 +351,7 @@ python -m scripts.seed_activity --borrowers 80
 python -m flask --app app run
 ```
 
-Open `http://127.0.0.1:5000` and sign in with a configured staff account. Use the
+Open `http://127.0.0.1:5000` and sign in with a staff account (see [Staff accounts and passwords](#staff-accounts-and-passwords)). Use the
 borrower list to look up a borrower ID and open a catalogue entry to find
 copy barcodes. The circulation page calls the existing checkout and return
 procedures. Overdue, daily, monthly and annual reporting use the team's SQL views.
