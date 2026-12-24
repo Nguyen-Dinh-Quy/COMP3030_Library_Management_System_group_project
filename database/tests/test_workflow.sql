@@ -109,6 +109,17 @@ CALL t_expect_error('Return: copy that is not on loan is rejected',
 CALL t_expect_error('Trigger: a returned loan cannot be reopened',
      CONCAT('UPDATE loan SET return_date = NULL WHERE loan_id = ', @loan1), 'cannot be changed');
 
+-- ------------------------ STAFF AUDIT ------------------------
+-- This script runs as root, so root is the staff account recorded.
+CALL t_assert('Audit: loan records the account that checked it out and closed it',
+     (SELECT checked_out_by = 'root' AND closed_by = 'root' AND closed_as = 'Returned'
+        FROM loan WHERE loan_id = @loan1), NULL);
+CALL t_assert('Audit: return_log records who processed the return and the outcome',
+     (SELECT processed_by = 'root' AND outcome = 'Returned'
+        FROM return_log WHERE loan_id = @loan1), NULL);
+CALL t_expect_error('Audit: the lending account of a loan cannot be edited',
+     CONCAT('UPDATE loan SET checked_out_by = ''someone'' WHERE loan_id = ', @loan2), 'cannot be changed');
+
 -- --------------------- OVERDUE + LATE RETURN -----------------
 -- Simulate an old loan: copy 3 lent 30 days ago, due 16 days ago.
 INSERT INTO loan (copy_id, borrower_id, loan_date, due_date)
@@ -121,6 +132,15 @@ CALL t_assert('View: overdue loan appears in vw_overdue_loans with 16 days overd
 CALL t_assert('View: loans not yet due are not overdue',
      (SELECT COUNT(*) = 0 FROM vw_overdue_loans WHERE loan_id = @loan2), NULL);
 
+CALL t_expect_error('Checkout: borrower with an overdue loan is rejected',
+     CONCAT('CALL sp_checkout_copy(', @c1, ',', @r_third, ', @x)'), 'overdue loans');
+UPDATE setting SET setting_value = '0' WHERE setting_key = 'block_overdue_borrowers';
+CALL sp_checkout_copy(@c1, @r_third, @loan_allowed);
+CALL t_assert('Checkout: overdue rule can be switched off in settings',
+     @loan_allowed IS NOT NULL, CONCAT('loan_id = ', @loan_allowed));
+CALL sp_return_copy(@c1, @x);
+UPDATE setting SET setting_value = '1' WHERE setting_key = 'block_overdue_borrowers';
+
 CALL sp_return_copy(@c3, @late3);
 CALL t_assert('Return: late return reports 16 days late', @late3 = 16, CONCAT('days_late = ', @late3));
 CALL t_assert('Trigger: return_log records 16 days late',
@@ -132,10 +152,33 @@ VALUES (@c3, @r_third, '2026-01-05', '2026-01-19', '2026-01-25');
 SET @loan_hist = LAST_INSERT_ID();
 CALL t_assert('Trigger: historical returned loan is logged on insert, 6 days late',
      (SELECT days_late = 6 AND DATE(returned_at) = '2026-01-25' FROM return_log WHERE loan_id = @loan_hist), NULL);
+CALL t_assert('Trigger: historical returned loan is marked Returned',
+     (SELECT closed_as = 'Returned' FROM loan WHERE loan_id = @loan_hist), NULL);
 
 -- ------------------------ OTHER RULES ------------------------
 CALL t_expect_error('Copy: status cannot be changed while on loan',
      CONCAT('CALL sp_copy_set_status(', @c2, ', ''Lost'')'), 'on loan');
+
+-- Copy 2 (on loan to the active reader) is reported lost.
+CALL sp_report_copy_lost(@c2);
+CALL t_assert('Lost: loan is closed as Lost, not as a return',
+     (SELECT closed_as = 'Lost' AND return_date = CURRENT_DATE FROM loan WHERE loan_id = @loan2), NULL);
+CALL t_assert('Lost: copy becomes Lost',
+     (SELECT status = 'Lost' FROM book_copy WHERE copy_id = @c2), NULL);
+CALL t_assert('Lost: return_log records outcome Lost',
+     (SELECT outcome = 'Lost' FROM return_log WHERE loan_id = @loan2), NULL);
+CALL t_assert('Lost: the loan no longer counts as open for the borrower',
+     (SELECT open_loans = 0 FROM (SELECT COUNT(*) AS open_loans FROM loan
+       WHERE borrower_id = @r_active AND return_date IS NULL) x), NULL);
+CALL t_expect_error('Lost: a copy that is not on loan cannot be reported lost here',
+     CONCAT('CALL sp_report_copy_lost(', @c2, ')'), 'not on loan');
+
+CALL sp_copy_set_status(@c3, 'Damaged');
+CALL t_expect_error('Damaged: a damaged copy cannot be lent',
+     CONCAT('CALL sp_checkout_copy(', @c3, ',', @r_active, ', @x)'), 'not available');
+CALL sp_copy_set_status(@c3, 'Available');
+CALL t_expect_error('Copy: On Loan cannot be set by hand',
+     CONCAT('CALL sp_copy_set_status(', @c3, ', ''On Loan'')'), 'Available, Lost or Damaged');
 CALL t_expect_error('Book: a book with copies cannot be deleted',
      CONCAT('CALL sp_book_delete(', @b1, ')'), 'has copies');
 CALL t_expect_error('Borrower: a borrower with loan history cannot be deleted',
@@ -156,12 +199,31 @@ CALL t_assert('Report: this month''s loans and returns match the loan table',
      (SELECT m.loans = (SELECT COUNT(*) FROM loan
                          WHERE DATE_FORMAT(loan_date, '%Y-%m') = m.activity_month)
          AND m.returns = (SELECT COUNT(*) FROM loan
-                           WHERE DATE_FORMAT(return_date, '%Y-%m') = m.activity_month)
+                           WHERE DATE_FORMAT(return_date, '%Y-%m') = m.activity_month
+                             AND closed_as = 'Returned')
+         AND m.lost = 1
         FROM vw_monthly_activity m
        WHERE m.activity_month = DATE_FORMAT(CURRENT_DATE, '%Y-%m')), NULL);
 CALL t_assert('Report: January 2026 shows the historical late return',
      (SELECT returns = 1 AND late_returns = 1 FROM vw_monthly_activity
        WHERE activity_month = '2026-01'), NULL);
+
+-- ------------------------ ANALYTICS --------------------------
+-- Copy 3 was out for the last 30 days; the other loans were closed
+-- the day they started, or before the 90-day window. Copy 2 is
+-- Lost, so 2 copies circulate: 100 * 30 / (90 * 2) = 16.7 %.
+CALL t_assert('Analytics: book demand counts every loan of the book',
+     (SELECT loans_all_time = (SELECT COUNT(*) FROM loan)
+             AND loans_last_90_days = (SELECT COUNT(*) FROM loan
+                                        WHERE loan_date >= CURRENT_DATE - INTERVAL 90 DAY)
+        FROM vw_book_demand WHERE book_id = @b1), NULL);
+CALL t_assert('Analytics: lost copies do not count as circulating',
+     (SELECT circulating_copies = 2 FROM vw_book_demand WHERE book_id = @b1), NULL);
+CALL t_assert('Analytics: 90-day utilisation is 16.7%',
+     (SELECT utilisation_90d_pct = 16.7 FROM vw_book_demand WHERE book_id = @b1),
+     (SELECT CONCAT('utilisation = ', utilisation_90d_pct) FROM vw_book_demand WHERE book_id = @b1));
+CALL t_assert('Analytics: weekday totals add up to all loans',
+     (SELECT SUM(loans) = (SELECT COUNT(*) FROM loan) FROM vw_weekday_activity), NULL);
 
 -- ------------------------ RESULTS ----------------------------
 SELECT test_no, IF(passed, 'PASS', 'FAIL') AS result, name, detail

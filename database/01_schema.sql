@@ -6,17 +6,19 @@
 -- WARNING: this script DROPS and recreates the database.
 --
 -- CONTENTS (tables)
---   setting      library-wide key/value config
---                (library_name, loan_period_days, max_open_loans)
+--   setting      library-wide key/value config (library_name,
+--                loan_period_days, max_open_loans,
+--                block_overdue_borrowers)
 --   author       a person who wrote one or more books
 --   book         one title / edition in the catalogue (unique ISBN)
 --   book_author  many-to-many link book <-> author, with byline order
 --   book_copy    one physical copy (unique barcode; status
---                Available / On Loan / Lost)
+--                Available / On Loan / Lost / Damaged)
 --   borrower     a registered library member (unique email)
 --   loan         one copy lent to one borrower; at most one open
---                loan per copy
---   return_log   audit row per returned loan (written by triggers only)
+--                loan per copy; records which staff account lent
+--                and closed it, and whether it was Returned or Lost
+--   return_log   audit row per closed loan (written by triggers only)
 --
 -- Backend note: do not INSERT/UPDATE/DELETE these tables directly
 -- from Python; call the procedures in 02_procedures.sql instead.
@@ -42,7 +44,9 @@ CREATE TABLE setting (
 INSERT INTO setting (setting_key, setting_value) VALUES
     ('library_name',     'VinUni Library'),
     ('loan_period_days', '14'),
-    ('max_open_loans',   '5');
+    ('max_open_loans',   '5'),
+    -- '1' = a borrower with an overdue loan cannot borrow more.
+    ('block_overdue_borrowers', '1');
 
 -- -------------------------------------------------------------
 -- AUTHOR
@@ -97,7 +101,9 @@ CREATE TABLE book_copy (
     copy_id        INT         NOT NULL AUTO_INCREMENT,
     book_id        INT         NOT NULL,
     barcode        VARCHAR(20) NOT NULL,
-    status         ENUM('Available', 'On Loan', 'Lost') NOT NULL DEFAULT 'Available',
+    -- Only 'Available' copies can be lent. 'Damaged' copies wait for
+    -- repair or withdrawal.
+    status         ENUM('Available', 'On Loan', 'Lost', 'Damaged') NOT NULL DEFAULT 'Available',
     acquired_date  DATE        NOT NULL DEFAULT (CURRENT_DATE),
     CONSTRAINT pk_book_copy PRIMARY KEY (copy_id),
     CONSTRAINT uq_book_copy_barcode UNIQUE (barcode),
@@ -133,7 +139,13 @@ CREATE TABLE loan (
     borrower_id  INT  NOT NULL,
     loan_date    DATE NOT NULL,
     due_date     DATE NOT NULL,
-    return_date  DATE NULL,                     -- NULL while the copy is out
+    return_date  DATE NULL,                     -- date the loan was closed; NULL while open
+    -- How the loan was closed: the copy came back, or it was reported lost.
+    closed_as    ENUM('Returned', 'Lost') NULL,
+    -- Staff MySQL account that lent / closed the loan. Filled by the
+    -- loan triggers from USER(), never by the caller.
+    checked_out_by  VARCHAR(32) NOT NULL,
+    closed_by       VARCHAR(32) NULL,
     -- 1 while the loan is open, NULL once returned.
     -- UNIQUE (copy_id, open_flag) allows many closed loans per copy
     -- (NULLs never collide) but at most ONE open loan per copy.
@@ -142,6 +154,9 @@ CREATE TABLE loan (
     CONSTRAINT uq_loan_one_open_per_copy UNIQUE (copy_id, open_flag),
     CONSTRAINT chk_loan_due_after_loan CHECK (due_date >= loan_date),
     CONSTRAINT chk_loan_return_after_loan CHECK (return_date IS NULL OR return_date >= loan_date),
+    CONSTRAINT chk_loan_closed CHECK (
+        (return_date IS NULL AND closed_as IS NULL AND closed_by IS NULL)
+        OR (return_date IS NOT NULL AND closed_as IS NOT NULL AND closed_by IS NOT NULL)),
     CONSTRAINT fk_loan_copy
         FOREIGN KEY (copy_id) REFERENCES book_copy (copy_id)
         ON DELETE RESTRICT,
@@ -154,13 +169,15 @@ CREATE TABLE loan (
 ) ENGINE = InnoDB;
 
 -- -------------------------------------------------------------
--- RETURN_LOG: audit trail, written only by triggers
+-- RETURN_LOG: audit trail of closed loans, written only by triggers
 -- -------------------------------------------------------------
 CREATE TABLE return_log (
     log_id       INT      NOT NULL AUTO_INCREMENT,
     loan_id      INT      NOT NULL,
     returned_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     days_late    INT      NOT NULL DEFAULT 0,
+    outcome      ENUM('Returned', 'Lost') NOT NULL DEFAULT 'Returned',
+    processed_by VARCHAR(32) NOT NULL,          -- staff account that closed the loan
     CONSTRAINT pk_return_log PRIMARY KEY (log_id),
     CONSTRAINT uq_return_log_loan UNIQUE (loan_id),             -- at most one log row per loan
     CONSTRAINT chk_return_log_days_late CHECK (days_late >= 0),

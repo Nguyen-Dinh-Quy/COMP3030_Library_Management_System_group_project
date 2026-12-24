@@ -15,6 +15,7 @@
 --   Part A - core workflow
 --     sp_checkout_copy(copy_id, borrower_id, OUT loan_id)        L
 --     sp_return_copy(copy_id, OUT days_late)                     L
+--     sp_report_copy_lost(copy_id)  close open loan as Lost      L
 --   Part B - author
 --     sp_author_insert(full_name, OUT author_id)                 A
 --     sp_author_update(author_id, full_name)                     A
@@ -32,7 +33,8 @@
 --   Part B - book copy
 --     sp_copy_insert(book_id, barcode, acquired_date, OUT copy_id) A
 --     sp_copy_update(copy_id, barcode, acquired_date)            A
---     sp_copy_set_status(copy_id, status)  'Available'|'Lost'    L
+--     sp_copy_set_status(copy_id, status)
+--                        'Available' | 'Lost' | 'Damaged'        L
 --     sp_copy_delete(copy_id)                                    A
 --     sp_copy_get_by_id(copy_id)                                 L
 --     sp_copy_list_page(page, page_size, book_id)                L
@@ -62,7 +64,8 @@ DELIMITER $$
 -- -------------------------------------------------------------
 -- sp_checkout_copy: lend one copy to one borrower.
 -- Rules: copy exists and is Available; borrower exists, is
--- active, and has fewer open loans than max_open_loans.
+-- active, has fewer open loans than max_open_loans, and (when
+-- block_overdue_borrowers = '1') has no overdue loan.
 -- Runs in its own transaction (it commits any open one first).
 -- -------------------------------------------------------------
 DROP PROCEDURE IF EXISTS sp_checkout_copy $$
@@ -77,6 +80,7 @@ BEGIN
     DECLARE v_open_loans  INT         DEFAULT 0;
     DECLARE v_max_loans   INT         DEFAULT 5;
     DECLARE v_period      INT         DEFAULT 14;
+    DECLARE v_block_late  BOOLEAN     DEFAULT TRUE;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -88,6 +92,8 @@ BEGIN
       FROM setting WHERE setting_key = 'max_open_loans';
     SELECT CAST(setting_value AS UNSIGNED) INTO v_period
       FROM setting WHERE setting_key = 'loan_period_days';
+    SELECT setting_value = '1' INTO v_block_late
+      FROM setting WHERE setting_key = 'block_overdue_borrowers';
 
     START TRANSACTION;
 
@@ -122,6 +128,14 @@ BEGIN
 
     IF v_open_loans >= v_max_loans THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Borrower has reached the maximum number of open loans';
+    END IF;
+
+    IF v_block_late AND EXISTS (
+           SELECT 1 FROM loan
+            WHERE borrower_id = p_borrower_id
+              AND return_date IS NULL
+              AND due_date < CURRENT_DATE) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Borrower has overdue loans; return them before borrowing more';
     END IF;
 
     INSERT INTO loan (copy_id, borrower_id, loan_date, due_date)
@@ -169,6 +183,44 @@ BEGIN
     UPDATE book_copy SET status = 'Available' WHERE copy_id = p_copy_id;
 
     SET p_days_late = GREATEST(DATEDIFF(CURRENT_DATE, v_due), 0);
+
+    COMMIT;
+END $$
+
+-- -------------------------------------------------------------
+-- sp_report_copy_lost: a borrower reports a copy on loan as lost.
+-- Closes the open loan as 'Lost' (not as a return) and marks the
+-- copy Lost. trg_loan_after_update logs it with outcome 'Lost'.
+-- For a copy that is NOT on loan, use sp_copy_set_status instead.
+-- Fines and replacement charges are out of scope.
+-- -------------------------------------------------------------
+DROP PROCEDURE IF EXISTS sp_report_copy_lost $$
+CREATE PROCEDURE sp_report_copy_lost(IN p_copy_id INT)
+BEGIN
+    DECLARE v_loan_id INT DEFAULT NULL;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    START TRANSACTION;
+
+    SELECT loan_id INTO v_loan_id
+      FROM loan
+     WHERE copy_id = p_copy_id
+       AND return_date IS NULL
+       FOR UPDATE;
+
+    IF v_loan_id IS NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Copy is not on loan';
+    END IF;
+
+    UPDATE loan
+       SET return_date = CURRENT_DATE, closed_as = 'Lost'
+     WHERE loan_id = v_loan_id;
+    UPDATE book_copy SET status = 'Lost' WHERE copy_id = p_copy_id;
 
     COMMIT;
 END $$
@@ -348,18 +400,20 @@ BEGIN
      WHERE copy_id = p_copy_id;
 END $$
 
--- Mark a copy Lost or Available again. 'On Loan' is set only by checkout.
+-- Mark a copy that is on the shelf Lost or Damaged, or Available
+-- again. 'On Loan' is set only by checkout; a copy lost while on
+-- loan goes through sp_report_copy_lost.
 DROP PROCEDURE IF EXISTS sp_copy_set_status $$
 CREATE PROCEDURE sp_copy_set_status(IN p_copy_id INT, IN p_status VARCHAR(20))
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM book_copy WHERE copy_id = p_copy_id) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Copy not found';
     END IF;
-    IF p_status NOT IN ('Available', 'Lost') THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Status can only be set to Available or Lost here';
+    IF p_status NOT IN ('Available', 'Lost', 'Damaged') THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Status can only be set to Available, Lost or Damaged here';
     END IF;
     IF EXISTS (SELECT 1 FROM loan WHERE copy_id = p_copy_id AND return_date IS NULL) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Copy is on loan; process the return first';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Copy is on loan; process the return or report it lost first';
     END IF;
     UPDATE book_copy SET status = p_status WHERE copy_id = p_copy_id;
 END $$
@@ -485,12 +539,14 @@ END $$
 
 -- ----------------------------- LOAN --------------------------
 -- Loans are created only by sp_checkout_copy and closed only by
--- sp_return_copy, so there is no insert/update/delete here.
+-- sp_return_copy or sp_report_copy_lost, so there is no
+-- insert/update/delete here.
 
 DROP PROCEDURE IF EXISTS sp_loan_get_by_id $$
 CREATE PROCEDURE sp_loan_get_by_id(IN p_loan_id INT)
 BEGIN
-    SELECT l.loan_id, l.loan_date, l.due_date, l.return_date,
+    SELECT l.loan_id, l.loan_date, l.due_date, l.return_date, l.closed_as,
+           l.checked_out_by, l.closed_by,
            c.copy_id, c.barcode, b.book_id, b.title,
            br.borrower_id, br.full_name AS borrower_name, br.email AS borrower_email
       FROM loan l
@@ -516,8 +572,9 @@ BEGIN
     END IF;
     SET v_offset = (p_page - 1) * p_page_size;
 
-    SELECT l.loan_id, l.loan_date, l.due_date, l.return_date,
+    SELECT l.loan_id, l.loan_date, l.due_date, l.return_date, l.closed_as,
            c.barcode, b.title, br.full_name AS borrower_name,
+           l.checked_out_by, l.closed_by,
            COUNT(*) OVER () AS total_rows
       FROM loan l
       JOIN book_copy c ON c.copy_id = l.copy_id

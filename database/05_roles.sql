@@ -38,6 +38,7 @@ GRANT SELECT ON library_db.* TO 'librarian';
 -- Day-to-day work: checkout, return, borrowers, browsing.
 GRANT EXECUTE ON PROCEDURE library_db.sp_checkout_copy      TO 'librarian';
 GRANT EXECUTE ON PROCEDURE library_db.sp_return_copy        TO 'librarian';
+GRANT EXECUTE ON PROCEDURE library_db.sp_report_copy_lost   TO 'librarian';
 
 GRANT EXECUTE ON PROCEDURE library_db.sp_borrower_insert    TO 'librarian';
 GRANT EXECUTE ON PROCEDURE library_db.sp_borrower_update    TO 'librarian';
@@ -50,7 +51,7 @@ GRANT EXECUTE ON PROCEDURE library_db.sp_author_get_by_id   TO 'librarian';
 GRANT EXECUTE ON PROCEDURE library_db.sp_author_list_page   TO 'librarian';
 GRANT EXECUTE ON PROCEDURE library_db.sp_copy_get_by_id     TO 'librarian';
 GRANT EXECUTE ON PROCEDURE library_db.sp_copy_list_page     TO 'librarian';
-GRANT EXECUTE ON PROCEDURE library_db.sp_copy_set_status    TO 'librarian';  -- mark a copy Lost
+GRANT EXECUTE ON PROCEDURE library_db.sp_copy_set_status    TO 'librarian';  -- Lost / Damaged
 GRANT EXECUTE ON PROCEDURE library_db.sp_loan_get_by_id     TO 'librarian';
 GRANT EXECUTE ON PROCEDURE library_db.sp_loan_list_page     TO 'librarian';
 
