@@ -267,6 +267,15 @@ Each SQL file lists its objects in a CONTENTS header. The main ones:
 | Version control | Git & GitHub |
 
 
+### Quick start
+
+Needs Python 3.11+ and MySQL Server 8.0 running locally.
+
+- **Windows:** double-click `start-windows.bat`.
+- **macOS:** double-click `start-mac.command` (first time only, in Terminal: `chmod +x start-mac.command`).
+
+On first use the script creates the Python environment, then offers to build the database and load demo data. That step **deletes `library_db` if it exists** and asks for the MySQL root password. It then starts the app and opens it in the browser: `http://127.0.0.1:5000` on Windows, `http://127.0.0.1:5001` on macOS (port 5000 is used by AirPlay). To rebuild the demo data later, run `start-windows.bat -Setup` or `./start-mac.command --setup`. The manual steps are below.
+
 ### Run the Flask demo
 
 Requires Python 3.11+ and a local MySQL server. The build scripts **drop and
