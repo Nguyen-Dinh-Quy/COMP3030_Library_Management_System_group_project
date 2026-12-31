@@ -225,6 +225,20 @@ CALL t_assert('Analytics: 90-day utilisation is 16.7%',
 CALL t_assert('Analytics: weekday totals add up to all loans',
      (SELECT SUM(loans) = (SELECT COUNT(*) FROM loan) FROM vw_weekday_activity), NULL);
 
+-- Independently sum each period to verify the running totals.
+CALL t_assert('Report: daily loans reset at the start of each month',
+     NOT EXISTS (SELECT 1 FROM vw_daily_activity d WHERE d.loans_month_to_date <>
+         (SELECT SUM(s.loans) FROM vw_daily_activity s
+          WHERE s.activity_date <= d.activity_date
+          AND EXTRACT(YEAR_MONTH FROM s.activity_date) = EXTRACT(YEAR_MONTH FROM d.activity_date))), NULL);
+CALL t_assert('Report: monthly loans reset at the start of each year',
+     NOT EXISTS (SELECT 1 FROM vw_monthly_activity m WHERE m.loans_year_to_date <>
+         (SELECT SUM(s.loans) FROM vw_monthly_activity s WHERE s.activity_month <= m.activity_month
+          AND LEFT(s.activity_month, 4) = LEFT(m.activity_month, 4))), NULL);
+CALL t_assert('Report: annual loans accumulate across years',
+     NOT EXISTS (SELECT 1 FROM vw_annual_activity a WHERE a.loans_to_date <>
+         (SELECT SUM(s.loans) FROM vw_annual_activity s WHERE s.activity_year <= a.activity_year)), NULL);
+
 -- ------------------------ RESULTS ----------------------------
 SELECT test_no, IF(passed, 'PASS', 'FAIL') AS result, name, detail
   FROM test_result ORDER BY test_no;

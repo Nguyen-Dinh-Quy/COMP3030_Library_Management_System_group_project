@@ -1,5 +1,15 @@
 # Integration test log
 
+## Reporting, lost copies, and analytics rerun
+
+The full SQL workflow and Flask integration suites ran against a freshly built fixture on MySQL 26.7. The SQL suite passed all 51 checks and the Flask suite passed all 31 checks.
+
+- Lost-copy checks confirmed that reporting a copy lost closes the loan with a Lost outcome, records an audit entry, and prevents another checkout of that copy.
+- Analytics checks confirmed the demand and weekday loan counts, excluded lost copies from circulating stock, and matched the fixture's expected 16.7% utilization. The Flask check confirmed that the demand list appeared in the app.
+- Reporting checks compared the window totals with independent sums and verified that all three Flask report pages display their new columns. Daily totals run within a month, monthly totals within a year, and annual totals across years.
+
+## Earlier baseline
+
 Run on December 19, 2026. Baseline GitHub commit `94ceaae` plus the frontend changes in this package. Environment was Windows, Python 3.12.16, Flask 3.1.3, and MySQL 26.7.0 on an isolated loopback instance. Flask checks used its HTTP test client against real MySQL and the repository SQL workflow fixture.
 
 | Suite | Expected | Observed |

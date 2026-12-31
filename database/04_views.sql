@@ -6,8 +6,8 @@
 --   vw_book_availability  book + authors + total / available copies
 --   vw_overdue_loans      open loans past due, with borrower contact
 --                         and days_overdue
---   vw_daily_activity     loans, returns, late_returns, lost per day
---   vw_monthly_activity   same, per month  (activity_month 'YYYY-MM')
+--   vw_daily_activity     daily counts and month-to-date loans
+--   vw_monthly_activity   monthly counts and year-to-date loans
 --   vw_annual_activity    same, per year   (activity_year)
 --   Borrowing analytics (dashboard, purchasing decisions):
 --   vw_book_demand        per book: loans in the last 90 days and in
@@ -80,7 +80,11 @@ SELECT activity_date,
        SUM(is_loan)        AS loans,
        SUM(is_return)      AS returns,
        SUM(is_late_return) AS late_returns,
-       SUM(is_lost)        AS lost
+       SUM(is_lost)        AS lost,
+       SUM(SUM(is_loan)) OVER (
+           PARTITION BY YEAR(activity_date), MONTH(activity_date)
+           ORDER BY activity_date ROWS UNBOUNDED PRECEDING
+       ) AS loans_month_to_date
   FROM (
         SELECT loan_date AS activity_date,
                1 AS is_loan, 0 AS is_return, 0 AS is_late_return, 0 AS is_lost
@@ -96,20 +100,30 @@ SELECT activity_date,
  GROUP BY activity_date;
 
 CREATE OR REPLACE VIEW vw_monthly_activity AS
-SELECT DATE_FORMAT(activity_date, '%Y-%m') AS activity_month,
-       SUM(loans)        AS loans,
-       SUM(returns)      AS returns,
-       SUM(late_returns) AS late_returns,
-       SUM(lost)         AS lost
-  FROM vw_daily_activity
- GROUP BY DATE_FORMAT(activity_date, '%Y-%m');
+SELECT activity_month, loans, returns, late_returns, lost,
+       SUM(loans) OVER (
+           PARTITION BY LEFT(activity_month, 4)
+           ORDER BY activity_month ROWS UNBOUNDED PRECEDING
+       ) AS loans_year_to_date
+  FROM (
+       SELECT DATE_FORMAT(activity_date, '%Y-%m') AS activity_month,
+              SUM(loans)        AS loans,
+              SUM(returns)      AS returns,
+              SUM(late_returns) AS late_returns,
+              SUM(lost)         AS lost
+         FROM vw_daily_activity
+        GROUP BY DATE_FORMAT(activity_date, '%Y-%m')
+  ) AS monthly_counts;
 
 CREATE OR REPLACE VIEW vw_annual_activity AS
 SELECT YEAR(activity_date) AS activity_year,
        SUM(loans)        AS loans,
        SUM(returns)      AS returns,
        SUM(late_returns) AS late_returns,
-       SUM(lost)         AS lost
+       SUM(lost)         AS lost,
+       SUM(SUM(loans)) OVER (
+           ORDER BY YEAR(activity_date) ROWS UNBOUNDED PRECEDING
+       ) AS loans_to_date
   FROM vw_daily_activity
  GROUP BY YEAR(activity_date);
 
