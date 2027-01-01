@@ -70,9 +70,14 @@ with connect("lib_admin", os.environ["LIBRARY_ADMIN_PASSWORD"]) as connection:
 check("Analytics page renders demand lists",
       b"Most borrowed books" in desk.get("/analytics").data and b"Test Book Alpha" in desk.get("/analytics").data)
 check("Overdue page renders", b"Overdue loans" in desk.get("/overdue").data)
-for period in ("daily", "monthly", "annual"):
+for period, total_label in (
+    ("daily", b"Loans month to date"),
+    ("monthly", b"Loans year to date"),
+    ("annual", b"Loans to date"),
+):
     response = desk.get(f"/reports/{period}")
     check(f"{period.capitalize()} report renders actual rows", response.status_code == 200 and b"<tbody>" in response.data)
+    check(f"{period.capitalize()} report shows its running total", total_label in response.data)
 check("Librarian cannot open admin settings", desk.get("/admin/settings").status_code == 403)
 check("Librarian cannot open catalogue management", desk.get("/admin/catalogue/books").status_code == 403)
 admin = app.test_client()
